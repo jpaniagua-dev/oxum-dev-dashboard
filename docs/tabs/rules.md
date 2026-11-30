@@ -27,6 +27,11 @@ A rule that reacts to an event opens one tab per target, named after it (`Rule Â
 column`): `/my-skill {{key}}` on "A Jira issue is assigned to you" gives each ticket its own agent,
 and the same ticket firing again goes back to the tab already working on it.
 
+A rule's tab opens **in the background**: it joins the tab strip without becoming the active tab, so
+the terminal you are typing in keeps the keyboard. In Cards, its card goes into the **Rules** group,
+created the first time to the right of everything else, and the canvas does not move. Drag that
+group wherever you want it: it stays there, renamed or not.
+
 ## Reading a rule
 
 Each rule is a card. Its head holds the switch, the name and a pill that says whether the rule will

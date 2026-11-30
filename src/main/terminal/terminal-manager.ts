@@ -17,6 +17,7 @@ import type {
   TerminalSize,
 } from '@shared/contracts.js';
 import { trimNote } from '@shared/session-note.js';
+import { isRuleActionId } from '@shared/rule-sessions.js';
 import { normalizeGroups, sanitizeColumns } from '@shared/terminal-groups.js';
 import { spawnOffThread } from '../spawn/spawn-pool.js';
 import { Scrollback } from './scrollback.js';
@@ -176,10 +177,19 @@ export class TerminalManager {
    */
   private syncLayout(): void {
     const before = JSON.stringify(this.groups);
-    this.groups = normalizeGroups(this.groups, [...this.entries.keys()]);
+    this.groups = normalizeGroups(this.groups, [...this.entries.keys()], this.ruleTabs());
     if (JSON.stringify(this.groups) !== before) {
       this.hooks.onLayoutChanged(this.layout());
     }
+  }
+
+  /** The tabs a rule opened, which join a pane without becoming its active tab. */
+  private ruleTabs(): Set<TerminalId> {
+    return new Set(
+      [...this.entries.values()]
+        .filter((entry) => isRuleActionId(entry.session.actionId))
+        .map((entry) => entry.session.id),
+    );
   }
 
   sessions(): TerminalSession[] {

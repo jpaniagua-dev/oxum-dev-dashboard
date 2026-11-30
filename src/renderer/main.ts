@@ -65,6 +65,7 @@ import {
 import { showContextMenu, type MenuItem } from './ui/context-menu.js';
 import { PANE_COLUMN_CHOICES } from './ui/terminal-pane.js';
 import { TerminalBoard } from './ui/terminal-board.js';
+import { isRuleSession } from '@shared/rule-sessions.js';
 import { ExtensionsPanel } from './ui/extensions-panel.js';
 import { ExplorerPanel } from './ui/explorer-panel.js';
 import { clearChildren, createElement, hitsInteractive, requireElement } from './ui/dom.js';
@@ -130,6 +131,11 @@ class App {
   private board: TerminalBoard | null = null;
   /** The sessions as last reported, held because the board draws from them and the pane owns them. */
   private sessions: readonly TerminalSession[] = [];
+  /**
+   * Tabs rules opened since launch, waiting for the board to file their cards in the Rules frame.
+   * Held here because frames exist on the canvas only, and the board is drawn in Cards alone.
+   */
+  private readonly pendingRuleCards = new Set<TerminalId>();
   /**
    * When each session was last heard from.
    *
@@ -670,6 +676,7 @@ class App {
           this.replayed.delete(id);
         }
       }
+      this.queueRuleCards(sessions);
       this.sessions = sessions;
       if (this.boardPreviewId !== null && !live.has(this.boardPreviewId)) {
         this.clearBoardPreview();
@@ -1051,6 +1058,23 @@ class App {
       selectedId: this.boardPreviewId,
       groups: this.settings?.boardGroups ?? [],
     });
+    if (this.board !== null && this.pendingRuleCards.size > 0) {
+      this.board.fileRuleCards([...this.pendingRuleCards]);
+      this.pendingRuleCards.clear();
+    }
+  }
+
+  /**
+   * Notes the rule tabs that appeared since the last report. Only new ones: a card taken out of the
+   * Rules frame by hand stays out, and the tabs reopened at launch keep the frame they had.
+   */
+  private queueRuleCards(sessions: readonly TerminalSession[]): void {
+    const known = new Set(this.sessions.map((session) => session.id));
+    for (const session of sessions) {
+      if (isRuleSession(session) && !known.has(session.id)) {
+        this.pendingRuleCards.add(session.id);
+      }
+    }
   }
 
   /**

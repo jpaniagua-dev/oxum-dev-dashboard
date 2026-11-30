@@ -58,6 +58,22 @@ describe('tabsAfter', () => {
   });
 });
 
+describe('normalizeGroups, background tabs', () => {
+  it('adds a rule tab to the last pane without making it active', () => {
+    const result = normalizeGroups([group(['a', 'b'], 'a')], ['a', 'b', 'rule'], new Set(['rule']));
+    expect(result).toEqual([group(['a', 'b', 'rule'], 'a')]);
+  });
+
+  it('still shows a tab the user opened when a rule tab arrives with it', () => {
+    const result = normalizeGroups([group(['a'], 'a')], ['a', 'mine', 'rule'], new Set(['rule']));
+    expect(result).toEqual([group(['a', 'mine', 'rule'], 'mine')]);
+  });
+
+  it('shows a rule tab when nothing else is on the surface', () => {
+    expect(normalizeGroups([], ['rule'], new Set(['rule']))).toEqual([group(['rule'], 'rule')]);
+  });
+});
+
 describe('normalizeGroups', () => {
   it('keeps a sane layout untouched', () => {
     const groups = [group(['a', 'b'], 'b'), group(['c'], 'c')];

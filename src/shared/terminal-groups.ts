@@ -74,10 +74,14 @@ function tidy(groups: readonly TerminalGroup[]): TerminalGroup[] {
  *   tab anywhere, so it is unreachable and unkillable while its process keeps running. Orphans are
  *   appended to the last group rather than dropped, which is also what makes a freshly spawned
  *   session visible before the renderer has said where it wants it.
+ *
+ * An orphan in `background` is appended without becoming the active tab: a rule fires while
+ * somebody is typing, and making its tab active would hide the terminal they are typing in.
  */
 export function normalizeGroups(
   groups: readonly TerminalGroup[],
   live: readonly TerminalId[],
+  background: ReadonlySet<TerminalId> = new Set(),
 ): TerminalGroup[] {
   const liveIds = new Set(live);
   const placed = new Set<TerminalId>();
@@ -100,14 +104,13 @@ export function normalizeGroups(
   }
 
   const last = next[next.length - 1];
-  const active = orphans[orphans.length - 1];
-  if (active === undefined) {
-    return next;
-  }
+  const shown = orphans.filter((id) => !background.has(id)).at(-1);
   if (last === undefined) {
-    return [{ tabs: [...orphans], active }];
+    // Nothing else to show: a background tab alone on the surface is still the one on screen.
+    const active = shown ?? orphans.at(-1);
+    return active === undefined ? next : [{ tabs: [...orphans], active }];
   }
-  next[next.length - 1] = { tabs: [...last.tabs, ...orphans], active };
+  next[next.length - 1] = { tabs: [...last.tabs, ...orphans], active: shown ?? last.active };
   return next;
 }
 

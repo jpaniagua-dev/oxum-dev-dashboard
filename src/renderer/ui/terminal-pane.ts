@@ -12,6 +12,7 @@ import {
   type TerminalLayout,
   type TerminalSession,
 } from '@shared/contracts.js';
+import { isRuleSession } from '@shared/rule-sessions.js';
 import {
   activateTab,
   addTab,
@@ -684,7 +685,9 @@ export class TerminalPane {
    */
   private adopt(groups: readonly TerminalGroup[], columns: number): void {
     const live = this.sessions.map((session) => session.id);
-    const next = normalizeGroups(groups, live);
+    // The same background set the main process uses, or the two would disagree on the active tab.
+    const rules = new Set(this.sessions.filter(isRuleSession).map((session) => session.id));
+    const next = normalizeGroups(groups, live, rules);
     this.layout = { columns, groups: next };
     for (const group of next) {
       for (const id of group.tabs) {

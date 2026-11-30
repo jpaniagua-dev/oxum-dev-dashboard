@@ -1078,6 +1078,20 @@ its design choices are deliberately not copied, and each is a rule here.
   Add a column`, not `Rule · Take charge` ten times over. The name is also the session's name in
   the Remote Control list, where it is all there is to go on. A schedule's target label is the rule's
   name, so a scheduled tab keeps its title. The issue target's label became `KEY: summary` for it.
+- **A rule's tab opens in the background and its card is filed in the Rules frame** (Julio's
+  request, 2026-11-30: a rule firing while he typed took the keyboard away). Before, `normalizeGroups`
+  made every orphan the active tab of the last pane, so the terminal being typed in was hidden and
+  lost the focus. It now takes a `background` set, the sessions whose `actionId` starts with
+  `RULE_ACTION_PREFIX` (`shared/rule-sessions.ts`), appended without becoming active; the main
+  process (`ruleTabs`) and the pane's `adopt` pass the same set, or the two would disagree on the
+  active tab. A rule tab alone on the surface is still shown. On the board, the card is not revealed
+  (`render` skips rule ids when it picks the card to scroll to), and `fileRuleCards` files it in the
+  frame of id `rules`, created to the right of everything the first time, without moving the canvas.
+  Only tabs that **appear** while the app runs are filed (`queueRuleCards` compares with the last
+  report), so a card taken out by hand stays out and the agents reopened at launch keep their frame.
+  Frames exist on the canvas alone, so a tab opened in Tabs waits in `pendingRuleCards` until the
+  board is next drawn. ⚠️ The prefix is minted in `startAutomationAgent` and `startAutomationShell`
+  (`main/index.ts`) as `${RESERVED_ACTION_PREFIX}auto:`: change one, change the other.
 - **The panel is one column, no master-detail.** A rule is six fields and is read in a line; a third
   column for that would be the Git tab's grammar where it buys nothing. Every control is **disabled
   while the feature is off**, with the reason on screen: this is the only surface whose controls arm

@@ -47,7 +47,8 @@ adds an empty one, and `Ctrl+Shift+G` one holding the card open in the sidebar; 
 and pick **Move to a group** to file it, or drag the card onto a frame. Drag a card out of its frame, or use **Remove from the group**, to take it out. Drag a
 frame by its header to move it with its cards; double-click the header to rename it; right-click it
 to change its colour or delete it (its cards stay, and nothing is stopped). Agents, dev servers and
-watches find their group again after a restart; a shell is grouped until it closes.
+watches find their group again after a restart; a shell is grouped until it closes. A card a rule
+opens goes into the **Rules** group by itself (see [Rules](tabs/rules.md)).
 
 ## Agents come back after a restart
 

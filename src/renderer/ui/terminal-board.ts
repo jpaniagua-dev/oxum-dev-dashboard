@@ -20,6 +20,7 @@ import {
   type MemberKey,
 } from '@shared/board-groups.js';
 import { TAG_COLORS } from '@shared/project-tags.js';
+import { fileInRulesGroup, isRuleSession } from '@shared/rule-sessions.js';
 import { clearChildren, createElement, createIcon } from './dom.js';
 import { AGENT_ICON, RERUN_ICON } from './icons.js';
 import type { JobKind, JobRun } from '@shared/job-run.js';
@@ -507,8 +508,10 @@ export class TerminalBoard {
       ...state.sessions.map((session) => session.id),
       ...state.jobs.map((job) => job.id),
     ];
+    // A rule's card is not revealed: it fires while somebody is working, and the canvas stays put.
+    const rules = new Set(state.sessions.filter(isRuleSession).map((session) => session.id));
     const added = this.hasRenderedState
-      ? nextIds.filter((id) => !previousIds.has(id)).at(-1)
+      ? nextIds.filter((id) => !previousIds.has(id) && !rules.has(id)).at(-1)
       : undefined;
     const selected =
       this.hasRenderedState && state.selectedId !== null && state.selectedId !== this.state.selectedId
@@ -847,6 +850,23 @@ export class TerminalBoard {
       });
     }
     return items;
+  }
+
+  /**
+   * Files the cards rules just opened in the Rules frame, creating it to the right of everything when
+   * it is missing. Unlike `createGroup`, the canvas is not moved to show it.
+   */
+  fileRuleCards(ids: readonly TerminalId[]): void {
+    const keys = ids
+      .map((id) => this.state.sessions.find((session) => session.id === id))
+      .filter((session): session is TerminalSession => session !== undefined)
+      .map(memberKeyOf);
+    const bounds = this.contentBounds();
+    const at = bounds === null ? { x: 20, y: 20 } : { x: bounds.x + bounds.width + 40, y: bounds.y };
+    const groups = fileInRulesGroup(this.state.groups, keys, at, nextGroupColor(this.state.groups, TAG_COLORS));
+    if (groups !== this.state.groups) {
+      this.updateGroups([...groups]);
+    }
   }
 
   /** `Ctrl+Shift+G`: a new group holding the card open in the sidebar, or an empty one without it. */
