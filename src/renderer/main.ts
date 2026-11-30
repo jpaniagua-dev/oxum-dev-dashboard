@@ -3322,6 +3322,14 @@ class App {
           }
           return;
         }
+        if (shortcut === 'new-board-group') {
+          // Frames exist on the canvas only: in Tabs the chord is declined and reaches the shell.
+          if (this.boardMode && this.board !== null) {
+            event.preventDefault();
+            this.board.createGroupWith(this.boardPreviewId);
+          }
+          return;
+        }
         event.preventDefault();
         if (shortcut === 'new-terminal') {
           this.openDefaultShell().catch((error: unknown) => {

@@ -4524,6 +4524,19 @@ body {
   cursor: default;
 }
 
+.context-menu__item--shortcut {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+}
+
+.context-menu__shortcut {
+  color: var(--text-dim);
+  font: inherit;
+  font-size: var(--font-xs);
+}
+
 /* ------------------------------------------------------------------- git */
 
 /*

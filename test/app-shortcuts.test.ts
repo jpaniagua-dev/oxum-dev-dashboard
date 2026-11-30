@@ -48,11 +48,16 @@ describe('appShortcut', () => {
     expect(appShortcut(key('KeyN', { ctrlKey: true, shiftKey: true }))).toBe('new-terminal');
   });
 
+  it('creates a group on the cards with Ctrl+Shift+G', () => {
+    expect(appShortcut(key('KeyG', { ctrlKey: true, shiftKey: true }))).toBe('new-board-group');
+  });
+
   it('does not mask nearby terminal chords or repeat a held shortcut', () => {
     expect(appShortcut(key('KeyV', { ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(appShortcut(key('KeyG', { ctrlKey: true, repeat: true }))).toBeNull();
     expect(appShortcut(key('KeyN', { ctrlKey: true, altKey: true }))).toBeNull();
-    expect(appShortcut(key('KeyG', { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(appShortcut(key('KeyG', { ctrlKey: true, shiftKey: true, altKey: true }))).toBeNull();
+    expect(appShortcut(key('KeyG', { ctrlKey: true, shiftKey: true, repeat: true }))).toBeNull();
     expect(appShortcut(key('KeyB', { ctrlKey: true, shiftKey: true }))).toBeNull();
   });
 });

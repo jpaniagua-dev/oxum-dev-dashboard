@@ -1485,7 +1485,8 @@ export class TerminalPane {
       ...(options.extraItems ?? []),
       {
         label: 'Close the tab',
-        hint: 'Alt+Shift+W on the active tab',
+        shortcut: 'Alt+Shift+W',
+        hint: 'Alt+Shift+W closes the active tab',
         disabled: !session.closable,
         run: () => this.actions.onClose(session.id),
       },

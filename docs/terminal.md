@@ -33,16 +33,18 @@ keep the environment they started with.
 | `Ctrl+N` | start the configured agent |
 | `Ctrl+Shift+N` | open a terminal with the default shell |
 | `Ctrl+G` | switch between tabs and cards |
+| `Ctrl+Shift+G` | in Cards, create a group holding the card open in the sidebar (an empty one when no card is open) |
 | `Ctrl+B` | show or hide the active terminal's note, including the terminal previewed in Cards |
 
 A shortcut the app acts on is not passed on to the program in the terminal. One it has nothing to do
-for (`Ctrl+B` with no terminal to show a note for) reaches the program as usual.
+for (`Ctrl+B` with no terminal to show a note for, `Ctrl+Shift+G` in Tabs) reaches the program as
+usual. A right-click menu shows the shortcut of an entry that has one at its right.
 
 ### Groups
 
 Gather cards in a **group**: a frame with a name and a colour. **New group** in the canvas toolbar
-adds an empty one; right-click a card and pick **Move to a group** to file it, or drag the card onto
-a frame. Drag a card out of its frame, or use **Remove from the group**, to take it out. Drag a
+adds an empty one, and `Ctrl+Shift+G` one holding the card open in the sidebar; right-click a card
+and pick **Move to a group** to file it, or drag the card onto a frame. Drag a card out of its frame, or use **Remove from the group**, to take it out. Drag a
 frame by its header to move it with its cards; double-click the header to rename it; right-click it
 to change its colour or delete it (its cards stay, and nothing is stopped). Agents, dev servers and
 watches find their group again after a restart; a shell is grouped until it closes.

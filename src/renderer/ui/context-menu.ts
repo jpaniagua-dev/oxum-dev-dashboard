@@ -5,6 +5,8 @@ export interface MenuItem {
   readonly run: () => void;
   readonly disabled?: boolean;
   readonly hint?: string;
+  /** A keyboard chord shown at the right of the entry, as a reminder that does not need a hover. */
+  readonly shortcut?: string;
 }
 
 /** Only one menu is ever open, so the open one is module state rather than per-caller state. */
@@ -61,6 +63,10 @@ export function showContextMenu(x: number, y: number, items: readonly MenuItem[]
     button.disabled = item.disabled === true;
     if (item.hint !== undefined) {
       button.title = item.hint;
+    }
+    if (item.shortcut !== undefined) {
+      button.classList.add('context-menu__item--shortcut');
+      button.append(createElement('kbd', { className: 'context-menu__shortcut', text: item.shortcut }));
     }
     button.addEventListener('click', (event) => {
       event.stopPropagation();

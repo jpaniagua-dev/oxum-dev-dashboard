@@ -542,7 +542,11 @@ row. None of it can say what a session was opened FOR.
   them. Pane gestures use `Alt+Shift` plus a letter, never a digit (Swiss French keyboard), and every
   repeated keydown is refused. The app-wide additions follow the same rule: `Ctrl+N` opens the
   configured agent, `Ctrl+G` switches Tabs/Cards, and `Ctrl+Shift+N` opens the default terminal
-  (swapped on 2026-09-28, on request: the agent is what gets opened most).
+  (swapped on 2026-09-28, on request: the agent is what gets opened most). `Ctrl+Shift+G` creates a
+  board group (Julio's request, 2026-11-30), paired with `Ctrl+G` the way `Ctrl+Shift+N` is with
+  `Ctrl+N`: it holds the card previewed in the sidebar, the card menu's **New group**, or is empty
+  without one, the toolbar's button. In Tabs it is declined, not prevented, so it reaches the shell,
+  like `Ctrl+B` with no note to toggle: frames exist on the canvas only.
 - **Copy and paste: returning `false` from `attachCustomKeyEventHandler` is not enough.** It only
   prevents xterm's own handling of the key, not the browser's default action: without
   `event.preventDefault()`, the `Ctrl+V` keydown still fires the native `paste` event on xterm's hidden
@@ -608,6 +612,11 @@ row. None of it can say what a session was opened FOR.
 - **A shortcut never closes a non-closable tab.** `Alt+Shift+W` returns silently on a running server,
   just as its tab silently has no cross: `closable` is derived for that, and `Stop` remains the
   deliberate gesture. A shortcut able to kill a build out of habit is exactly what this rule prevents.
+- **"Close the tab" shows `Alt+Shift+W` in the menu itself** (Julio's request, 2026-11-30: he did not
+  know the chord existed). A menu entry's `hint` is a `title`, seen only on hover, so `MenuItem` has a
+  `shortcut`, drawn at the right of the entry like a native menu. The card's right-click menu is the
+  tab's (`openSessionMenu`), so both show it. The `hint` still says the chord closes the **active**
+  tab, which on the board is not always the card right-clicked.
 - **The surface is never left empty.** Closing the last session used to leave the app dead: the session
   closed, but with zero groups every strip is hidden, and the "+" that could open a new tab lives in
   the strip. The bootstrap rule ("open a shell when there is none") therefore also runs on every

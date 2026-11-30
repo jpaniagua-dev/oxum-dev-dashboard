@@ -458,7 +458,7 @@ export class TerminalBoard {
      * gestures, and neither tells anyone that frames exist.
      */
     toolbar.append(
-      this.toolbarButton('New group of cards', 'M2.5 4.5h4l1.5 1.5h5.5v7h-11zM8 8.5v3M6.5 10h3', () => {
+      this.toolbarButton('New group of cards (Ctrl+Shift+G)', 'M2.5 4.5h4l1.5 1.5h5.5v7h-11zM8 8.5v3M6.5 10h3', () => {
         this.createGroup(null);
       }),
     );
@@ -827,7 +827,12 @@ export class TerminalBoard {
                 label: group.name,
                 run: () => this.updateGroups(moveToGroup(this.state.groups, key, group.id)),
               })),
-            { label: 'New group', run: () => this.createGroup(key) },
+            {
+              label: 'New group',
+              shortcut: 'Ctrl+Shift+G',
+              hint: 'Ctrl+Shift+G puts the card open in the sidebar in a new group',
+              run: () => this.createGroup(key),
+            },
           ]),
       },
     ];
@@ -842,6 +847,13 @@ export class TerminalBoard {
       });
     }
     return items;
+  }
+
+  /** `Ctrl+Shift+G`: a new group holding the card open in the sidebar, or an empty one without it. */
+  createGroupWith(previewed: TerminalId | null): void {
+    const session =
+      previewed === null ? undefined : this.state.sessions.find((entry) => entry.id === previewed);
+    this.createGroup(session === undefined ? null : memberKeyOf(session));
   }
 
   /**
