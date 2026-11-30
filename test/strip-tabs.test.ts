@@ -9,7 +9,7 @@ function loaders(): Record<keyof RestoredStripLoaders, ReturnType<typeof vi.fn>>
   return {
     automations: vi.fn(),
     vault: vi.fn(),
-    triage: vi.fn(),
+    decisions: vi.fn(),
     worktrees: vi.fn(),
     git: vi.fn(),
     extensions: vi.fn(),
@@ -22,7 +22,7 @@ describe('loadRestoredStrip', () => {
   const onDemand: Readonly<Partial<Record<StripTab, keyof RestoredStripLoaders>>> = {
     automations: 'automations',
     vault: 'vault',
-    triage: 'triage',
+    decisions: 'decisions',
     worktrees: 'worktrees',
     git: 'git',
     extensions: 'extensions',

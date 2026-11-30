@@ -65,7 +65,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   // Taller still, and on purpose: three columns ending in a diff is the one tab of this strip where
   // the user stops glancing and starts working. 250 pixels would show four lines of a diff.
   gitHeight: 460,
-  triageHeight: 460,
+  decisionsHeight: 460,
   // Between the status table and the Git tab: one line per worktree, and this workspace holds eight
   // of them across two repositories, which is more than a 250px strip can show without scrolling.
   worktreesHeight: 360,
@@ -254,7 +254,12 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     pullsHeight: clamp(asNumber(input.pullsHeight, DEFAULT_SETTINGS.pullsHeight), 90, 1200),
     jiraHeight: clamp(asNumber(input.jiraHeight, DEFAULT_SETTINGS.jiraHeight), 90, 1200),
     gitHeight: clamp(asNumber(input.gitHeight, DEFAULT_SETTINGS.gitHeight), 90, 1200),
-    triageHeight: clamp(asNumber(input.triageHeight, DEFAULT_SETTINGS.triageHeight), 90, 1200),
+    // The Decisions tab took the Triage tab's place in 14.0.0, and keeps the height it was given.
+    decisionsHeight: clamp(
+      asNumber(input.decisionsHeight ?? input.triageHeight, DEFAULT_SETTINGS.decisionsHeight),
+      90,
+      1200,
+    ),
     worktreesHeight: clamp(
       asNumber(input.worktreesHeight, DEFAULT_SETTINGS.worktreesHeight),
       90,
@@ -505,6 +510,10 @@ function asJira(value: unknown): AppSettings['jira'] {
  * `test/settings-store.test.ts` and `test/settings-patch.test.ts` for that reason.
  */
 function asStrip(value: unknown): StripTab {
+  // A file written before 14.0.0 may still name the Triage tab, whose place the Decisions tab took.
+  if (value === 'triage') {
+    return 'decisions';
+  }
   return isStripTab(value) ? value : 'projects';
 }
 

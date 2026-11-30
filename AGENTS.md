@@ -1070,7 +1070,14 @@ its design choices are deliberately not copied, and each is a rule here.
   branch in `perform`, so what happens is what the code does.
 - **A rule's tab id comes from its own text**, reduced to letters, digits and dashes and carrying
   `RESERVED_ACTION_PREFIX`. Two rules never share a tab, the same rule firing twice lands in the one
-  already open, and a settings save cannot close a running one.
+  already open, and a settings save cannot close a running one. The text is the action's text
+  **after** templating, so an event rule whose prompt carries `{{key}}` opens one tab per ticket, and
+  the same ticket firing again lands in the tab already working it: that is what stops two agents
+  starting on one ticket from this side.
+- **An event rule's tab is named after its target** (`tabTitleOf`, since 14.0.0): `Rule · PROJ-7:
+  Add a column`, not `Rule · Take charge` ten times over. The name is also the session's name in
+  the Remote Control list, where it is all there is to go on. A schedule's target label is the rule's
+  name, so a scheduled tab keeps its title. The issue target's label became `KEY: summary` for it.
 - **The panel is one column, no master-detail.** A rule is six fields and is read in a line; a third
   column for that would be the Git tab's grammar where it buys nothing. Every control is **disabled
   while the feature is off**, with the reason on screen: this is the only surface whose controls arm
@@ -1222,7 +1229,10 @@ dev server belongs to its project row, while an agent carries a conversation tha
   opens no default shell over them. Title, `renamed`, note, folder, and for a handoff or a rule its
   project and reserved action id (so `reconcile` leaves it alone) come back; a project that has left
   the configuration turns the tab into a free agent tab. The `SessionAgent` is the first spawn's.
-  Nothing runs by itself: `--resume` reloads the history and waits.
+  Nothing runs by itself: `--resume` reloads the history and waits. **One exception**: a
+  conversation that has an open decision card waiting for an answer is reopened with one message
+  telling it to wait for that card again (`resumePrompt`), because its waiting process died with
+  the app. Claude Code only, and never in plan mode; see "Decisions tab".
 - **A conversation never spoken to is not reopened.** Measured on 2026-10-13: an interactive
   session left idle writes no transcript, and `--resume` on it would open a tab on an error.
   `claudeConversationExists` looks for `<id>.jsonl` by FILE NAME across `~/.claude/projects`,
@@ -2262,6 +2272,10 @@ The bullets that follow are the reasons and the traps, the new ones first.
 
 ## Triage tab
 
+> **The tab itself was replaced by the Decisions tab in 14.0.0.** What follows describes the
+> analysis service and `triage-panel.ts`, which no tab mounts any more; the Tickets tab still runs a
+> single-ticket analysis through the same service.
+
 - **A headless Claude Code run, not a terminal tab.** This is the one deliberate exception to "every
   row action ends up in a terminal tab", and the dividing line is the same one the Git tab draws
   between a quick write and a commit: a tab is the right home for a command whose **output** is the
@@ -3105,6 +3119,71 @@ app has to run whichever agent its user has.
   folds back inside the window near an edge, and it already carries the dismissal rules that the
   terminal pane had reimplemented on its own. A dropdown anchored to a control is
   `showContextMenu(box.left, box.bottom + 4, items)`, not a new list.
+
+## Decisions tab: what the agents are waiting on you for
+
+Added in 14.0.0, in the place of the Triage tab, on request (2026-11-30). Its owner had stopped
+using the sprint analysis, and wanted instead one place listing what his agents need from him, read
+when he chooses rather than when an agent decides, with a count on the tab and **no notification**.
+
+- **The protocol is a folder of files, and the app is only its reader.** An agent writes one JSON
+  file per card into `AppPaths.decisions()`, waits on that file from a background process, and wakes
+  when the answer is written into it. Nothing else connects the two: no IPC, no port, no knowledge
+  of which skill or CLI asked. Any agent that can write a file can use the tab, and the tab works
+  for whoever sends cards, which is what keeps it distributable. The shape is `shared/decisions.ts`
+  (`version: 1`); the writer the author uses lives outside this repository.
+- **`OXUM_DECISIONS_DIR` is set on `process.env` right after `whenReady`**, before the first pty, so
+  every terminal inherits it, restored agents included. That variable is the whole of what an agent
+  is told. Set there rather than through `environmentFor`: it is the same for every project, and the
+  environment hook is per project.
+- **One file per card, and never a shared file.** Several agents write at once, from processes that
+  know nothing of each other; a single file would need a lock between them. The id is the file
+  name and is whitelisted (`DECISION_ID_PATTERN`) at the IPC boundary and in the parser, so an id
+  from the renderer can never name a path outside the folder, and a card whose `id` disagrees with
+  its file name is not shown.
+- **Every write re-reads the card first, and refuses one that is no longer open.** The agent may
+  have closed its card meanwhile (the ticket was finished, its owner answered in the terminal), and
+  an answer written over that would be read by nobody while looking delivered. The write goes
+  through `atomicWriteFile`, and the agent's own writer renames over the file the same way, so
+  neither side ever reads half a card.
+- **The badge counts open `validate` and `question` cards, never `info`** (`countAwaiting`). A
+  count that also rose for things with nothing to do is one the reader learns to ignore. It sits on
+  the tab, whose row never folds, and **in the window title** (`titleWithCount`): the title is the
+  one surface that reaches the taskbar and the alt-tab list while the window is behind another,
+  which is exactly where a count read without being interrupted has to be. `baseTitle` keeps the
+  version, so the title still answers "am I running the new one".
+- **Read at launch and pushed live, whichever tab is shown.** Unlike the other on-demand tabs, the
+  count is visible from everywhere, so a state read only when the tab opened would be a count of
+  what was waiting the last time somebody looked. `fs.watch` with a debounce, plus a 30 s rescan for
+  what the watcher misses on Windows; a push only when what the tab shows has changed.
+- **No notification, deliberately.** The rule the Notifications section sets holds here more than
+  anywhere: the whole point of the tab is that the reader comes to it. An agent that needs an
+  access restored still notifies on its own, outside this app; a decision never does.
+- **Nothing repaints under an answer being typed.** The fourth instance of the editing guard: a
+  focused field holds the repaint, the drafts are kept per card across rebuilds, and the held
+  repaint runs on blur. The option and Answer buttons swallow their `mousedown`, or the blur it
+  causes would release a repaint that destroys the button before its click lands.
+- **One click on an option answers.** The options are the closed answers the agent proposed, and a
+  confirmation on each would be a dialog answered twenty times a day. A wrong answer is corrected
+  the same way it would be in the terminal: by telling the agent.
+- **"Open its tab" is found by conversation, never by title.** `card.source.session` is the
+  conversation id the agent's CLI exposes to its commands; the tab is the session whose
+  `SessionAgent.conversation.id` matches. A card no tab here holds says so instead of hiding the
+  link: an answer to a card nobody is watching is read by nobody until that agent is resumed.
+- **A card whose ticket Jira reports done is closed, and only then.** `cardsForDoneTickets` runs
+  after every Jira poll on an explicit `done` only, the rule the triage refresh set: absence from a
+  poll is not a stage.
+- **Answered and closed cards stay a week, then go** (`pruneSettled`, at launch). An open card is
+  never pruned: it is a question somebody still has to answer.
+- **A restored agent is told to wait again.** Its waiting process died with the app, so
+  `restoreAgentSessions` takes a `resumePrompt` and passes one generic sentence naming the card,
+  which Claude Code accepts as a positional prompt beside `--resume`. Worded for any agent: the app
+  knows the conversation wrote the card, not how.
+- **What went with the Triage tab, and what did not.** The panel and its markup are gone, and a
+  stored `activeStrip: 'triage'` or `triageHeight` reopens on this tab at the same height. The
+  analysis service, `triage.json`, the Tickets tab's `Analyse this ticket` and the job card it
+  shows are still there, and still described under "Triage tab" below; their removal is a separate
+  change.
 
 ## Today tab: what is waiting, one card per source
 

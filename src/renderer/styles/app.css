@@ -7426,3 +7426,206 @@ textarea.tickets__input {
   font-size: var(--font-3xs);
   white-space: nowrap;
 }
+
+/* ----------------------------------------------------------- decisions */
+
+/*
+ * The count of cards waiting for an answer, on the tab itself. The tab row never folds, so this is
+ * readable even with the strip put away; colour is spent on it because it is the one number on the
+ * row that asks for something.
+ */
+.strip__badge {
+  display: inline-block;
+  min-width: 16px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: #fff;
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 16px;
+  text-align: center;
+}
+
+.strip__badge[hidden] {
+  display: none;
+}
+
+.decisions {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px 12px;
+  overflow-y: auto;
+}
+
+.decisions[hidden] {
+  display: none;
+}
+
+.decisions__empty {
+  margin: 0;
+  color: var(--text);
+}
+
+.decisions__hint {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+}
+
+.decisions__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decisions__heading {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.decision {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.decision--validate {
+  border-left-color: var(--success);
+}
+
+.decision--question {
+  border-left-color: var(--primary);
+}
+
+.decision__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.decision__ticket {
+  flex: none;
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-sm);
+  color: var(--text-faint);
+}
+
+.decision__title {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.decision__age {
+  flex: none;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+.decision__body {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision__question {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+
+.decision__next {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+.decision__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.decision__link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: var(--font-sm);
+  text-decoration: underline;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.decision__orphan {
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+.decision__options,
+.decision__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.decision__options .button + .button,
+.decision__actions .button + .button,
+.decision__answer .button + .button {
+  margin-left: 0;
+}
+
+.decision__answer {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.decision__field {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.decision__field:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
+}
+
+.decision__message {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-sm);
+}

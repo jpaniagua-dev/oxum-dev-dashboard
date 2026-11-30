@@ -11,7 +11,7 @@ export interface StripTabsActions {
 export interface RestoredStripLoaders {
   readonly automations: () => void;
   readonly vault: () => void;
-  readonly triage: () => void;
+  readonly decisions: () => void;
   readonly worktrees: () => void;
   readonly git: () => void;
   readonly extensions: () => void;
@@ -28,8 +28,8 @@ export function loadRestoredStrip(tab: StripTab, loaders: RestoredStripLoaders):
     case 'vault':
       loaders.vault();
       break;
-    case 'triage':
-      loaders.triage();
+    case 'decisions':
+      loaders.decisions();
       break;
     case 'worktrees':
       loaders.worktrees();
@@ -67,7 +67,7 @@ export class StripTabs {
     pulls: requireElement<HTMLButtonElement>('strip-tab-pulls'),
     jira: requireElement<HTMLButtonElement>('strip-tab-jira'),
     git: requireElement<HTMLButtonElement>('strip-tab-git'),
-    triage: requireElement<HTMLButtonElement>('strip-tab-triage'),
+    decisions: requireElement<HTMLButtonElement>('strip-tab-decisions'),
     worktrees: requireElement<HTMLButtonElement>('strip-tab-worktrees'),
     automations: requireElement<HTMLButtonElement>('strip-tab-automations'),
     vault: requireElement<HTMLButtonElement>('strip-tab-vault'),
@@ -81,7 +81,7 @@ export class StripTabs {
     pulls: requireElement('strip-panel-pulls'),
     jira: requireElement('strip-panel-jira'),
     git: requireElement('strip-panel-git'),
-    triage: requireElement('strip-panel-triage'),
+    decisions: requireElement('strip-panel-decisions'),
     worktrees: requireElement('strip-panel-worktrees'),
     automations: requireElement('strip-panel-automations'),
     vault: requireElement('strip-panel-vault'),

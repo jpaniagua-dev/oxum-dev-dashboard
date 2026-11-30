@@ -23,6 +23,10 @@ until **Let rules act on their own** is on (Settings → Rules).
 
 The text of an action can use the facts of what triggered it, written `{{name}}`.
 
+A rule that reacts to an event opens one tab per target, named after it (`Rule · PROJ-7: Add a
+column`): `/my-skill {{key}}` on "A Jira issue is assigned to you" gives each ticket its own agent,
+and the same ticket firing again goes back to the tab already working on it.
+
 ## Reading a rule
 
 Each rule is a card. Its head holds the switch, the name and a pill that says whether the rule will

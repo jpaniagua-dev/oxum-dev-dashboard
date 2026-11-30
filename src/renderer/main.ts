@@ -86,7 +86,7 @@ import { GRAPH_ROW_HEIGHT, graphEntries } from './ui/git-graph-view.js';
 import { attachGitSplitter } from './ui/git-split.js';
 import { mergeOptionsFor } from './ui/presenters.js';
 import { scrollToReveal } from './ui/virtual-window.js';
-import { boardUrl, renderJiraBoard, transitionTo, withLocalTickets } from './ui/jira-board.js';
+import { renderJiraBoard, transitionTo, withLocalTickets } from './ui/jira-board.js';
 import {
   analyseTicketItem,
   ticketCopies,
@@ -107,7 +107,8 @@ import { renderReviewOverview } from './ui/review-overview.js';
 import { renderWorktreeList } from './ui/worktree-list.js';
 import type { TagPalette } from './ui/tags.js';
 import { buildTagFilter } from './ui/tags.js';
-import { TriagePanel } from './ui/triage-panel.js';
+import { DecisionsPanel } from './ui/decisions-panel.js';
+import { countAwaiting, titleWithCount, type DecisionsState } from '@shared/decisions.js';
 import { loadRestoredStrip, StripTabs } from './ui/strip-tabs.js';
 import { TerminalPane } from './ui/terminal-pane.js';
 import { applyUiFontSize } from './ui/ui-font.js';
@@ -232,7 +233,8 @@ class App {
   private vault: VaultState | null = null;
   /** What the feedback watcher recorded about each unattended run. Empty until the first read. */
   private autoRuns: AutoRunRecord[] = [];
-  private triagePanel: TriagePanel | null = null;
+  private decisions: DecisionsState | null = null;
+  private decisionsPanel: DecisionsPanel | null = null;
   private todayDigest: TodayDigestState = { digest: null, running: false, startedAt: null, error: null };
   private tipee: TipeeState = { configured: false, status: null, checkedAt: null, error: null };
   /** Repaints the Today tab every second while a digest run is under way, for its clock. */
@@ -422,7 +424,8 @@ class App {
       onOpenJob: (kind) => {
         // The strip changes and the board stays: a headless run has no session to show down here,
         // and its result only ever lands in the tab that started it.
-        this.strip?.select(kind === 'triage' ? 'triage' : 'pulls');
+        // A ticket analysis is started from the Tickets tab, which is where its verdict is said.
+        this.strip?.select(kind === 'triage' ? 'jira' : 'pulls');
       },
       // A card keeps the board on screen and puts its live terminal in the sidebar beside it.
       onOpen: (terminalId) => {
@@ -523,7 +526,7 @@ class App {
     loadRestoredStrip(bootstrap.settings.activeStrip, {
       automations: () => void this.loadAutomations(),
       vault: () => void this.loadVault(),
-      triage: () => void this.loadTriage(),
+      decisions: () => this.renderDecisions(),
       worktrees: () => void this.loadWorktrees(),
       git: () => void this.loadGit(),
       extensions: () => void this.extensions?.load(),
@@ -637,8 +640,20 @@ class App {
     });
     window.api.onTriageChanged((state) => {
       this.triage = state;
-      this.renderTriage();
       this.renderBoard();
+    });
+    /*
+     * Read at launch and kept live whichever tab is shown: the badge and the window title count the
+     * cards waiting for an answer, and a count that only refreshed when its tab was opened would be
+     * a count of what was waiting the last time somebody looked.
+     */
+    window.api.onDecisionsChanged((state) => {
+      this.decisions = state;
+      this.renderDecisions();
+    });
+    void window.api.readDecisions().then((state) => {
+      this.decisions = state;
+      this.renderDecisions();
     });
     window.api.onTerminalsChanged((sessions) => {
       /*
@@ -666,6 +681,9 @@ class App {
       }
       this.terminal?.setSessions(sessions);
       this.renderBoard();
+      // A card's "Open its tab" follows the sessions: a tab opened or closed changes which cards
+      // still have an agent to read their answer.
+      this.renderDecisions();
       // Closing the very last tab must not leave a dead surface: with no session there is no
       // strip, and the "+" that could open a new one lives in the strip. Same rule as the
       // bootstrap below — the terminal is this app's centre, so it is never left empty.
@@ -1246,11 +1264,27 @@ class App {
     );
   }
 
-  private renderTriage(): void {
-    if (this.triage === null || this.triagePanel === null) {
-      return;
-    }
-    this.triagePanel.render(this.triage);
+  /** The cards, the badge on the tab and the count in the window title, from one state. */
+  private renderDecisions(): void {
+    const awaiting = this.decisions === null ? 0 : countAwaiting(this.decisions.cards);
+    const badge = requireElement('decisions-badge');
+    badge.textContent = String(awaiting);
+    badge.hidden = awaiting === 0;
+    requireElement('strip-tab-decisions').setAttribute(
+      'aria-label',
+      awaiting === 0 ? 'Decisions' : `Decisions, ${String(awaiting)} waiting for an answer`,
+    );
+    document.title = titleWithCount(baseTitle, awaiting);
+    this.decisionsPanel?.render({
+      state: this.decisions,
+      tabFor: (session) => {
+        if (session === null) {
+          return null;
+        }
+        return this.sessions.find((entry) => entry.agent?.conversation?.id === session)?.id ?? null;
+      },
+      now: new Date(),
+    });
   }
 
   private async loadLocalTickets(): Promise<void> {
@@ -1490,7 +1524,6 @@ class App {
     this.stampMessage(`Analysing ${key}…`);
     const run = await window.api.analyseTicket(key);
     this.triage = run.state;
-    this.renderTriage();
     if (run.ticket !== null) {
       this.stampMessage(verdictMessage(run.ticket));
     } else {
@@ -2327,18 +2360,6 @@ class App {
    * would replace the textarea under the cursor. Exactly the guard the project table's rename uses.
    */
   /**
-   * Drops one row from a stored analysis.
-   *
-   * The state comes back from the main process rather than being edited here: `triage.json` is the
-   * authority on what was analysed, and a list edited locally would disagree with it the moment
-   * anything else pushed a `TriageChanged`.
-   */
-  private async dismissTriageTicket(sprintId: number, key: string): Promise<void> {
-    this.triage = await window.api.dismissTriageTicket(sprintId, key);
-    this.renderTriage();
-  }
-
-  /**
    * Starts a review run and keeps the tab live while it works.
    *
    * The invoke resolves only when the whole run is over, which is minutes; everything the user reads
@@ -2553,11 +2574,6 @@ class App {
   private async dismissReview(slug: string, number: number): Promise<void> {
     this.pullReview = await window.api.dismissPullReview(slug, number);
     this.renderPulls();
-  }
-
-  private async loadTriage(): Promise<void> {
-    this.triage = await window.api.refreshTriage();
-    this.renderTriage();
   }
 
   /**
@@ -3418,52 +3434,12 @@ class App {
       },
     });
 
-    this.triagePanel = new TriagePanel(
-      {
-        sprints: requireElement('triage-sprints'),
-        bar: requireElement('triage-bar'),
-        list: requireElement('triage-list'),
-        overview: requireElement('triage-overview'),
-      },
-      {
-        onAnalyse: (sprintId, mode) => {
-          void window.api.analyseSprint(sprintId, mode).then((state) => {
-            this.triage = state;
-            this.renderTriage();
-          });
-        },
-        onDismiss: (sprintId, key) => void this.dismissTriageTicket(sprintId, key),
-        /*
-         * A menu of one entry, built here like the Git tab's are.
-         *
-         * Kept a menu rather than promoted to a row button for the reason the Git tab keeps its
-         * destructive actions behind one: this list is clicked to read verdicts, and the deliberate
-         * gesture is what stops a browsing cursor from editing the list. The overview carries the
-         * discoverable half of the same action.
-         */
-        onTicketMenu: (sprintId, ticket, x, y) => {
-          showContextMenu(x, y, [
-            {
-              label: `Remove ${ticket.key} from the list`,
-              hint: 'Drops the row from this analysis. The ticket is untouched in Jira, and the next run brings it back.',
-              disabled: false,
-              run: () => void this.dismissTriageTicket(sprintId, ticket.key),
-            },
-          ]);
-        },
-        onSelect: (sprintId) => {
-          this.triagePanel?.select(sprintId);
-          this.renderTriage();
-        },
-        // Same `/browse/<KEY>` builder the Jira tab uses: two of them would drift, and that form
-        // is the one Jira Cloud resolves for every project style.
-        onOpen: (key) =>
-          void window.api.openExternal(boardUrl(this.settings?.jira.siteUrl ?? '', key)),
-        onWork: (keys, x, y) => this.openWorkProjectMenu(keys, x, y, 'ask'),
-        onWorkInPlanMode: (keys, x, y) => this.openWorkProjectMenu(keys, x, y, 'plan'),
-        onRunAutonomously: (keys, x, y) => this.openWorkProjectMenu(keys, x, y, 'auto'),
-      },
-    );
+    this.decisionsPanel = new DecisionsPanel(requireElement('strip-panel-decisions'), {
+      onAnswer: (id, text) => window.api.answerDecision(id, text),
+      onDismiss: (id) => window.api.dismissDecision(id),
+      onOpenTab: (terminalId) => void this.focusTerminal(terminalId),
+      onOpenUrl: (url) => void window.api.openExternal(url),
+    });
 
     this.strip = new StripTabs({
       onChange: (tab) => {
@@ -3513,10 +3489,9 @@ class App {
           this.gitSplitter?.setWidth(this.settings?.gitDetailWidth ?? DEFAULT_GIT_DETAIL_WIDTH);
           void this.loadGit();
         }
-        // Same reasoning for Triage: sprints move once a fortnight, so they are read when the tab is
-        // shown rather than polled. The stored verdicts are already on screen by then.
-        if (tab === 'triage') {
-          void this.loadTriage();
+        // The cards are already live; shown is when their ages are worth recomputing.
+        if (tab === 'decisions') {
+          this.renderDecisions();
         }
         // And the same for the worktrees, which are read when shown and then on the git poll. A stale
         // list here is worse than a slow one: the whole point is knowing which checkout holds work.
@@ -3788,11 +3763,15 @@ function applyAgentsNotReopened(entries: readonly AgentNotReopened[]): void {
   };
 }
 
+/** The window title before any count is put in front of it; set once, from the bootstrap. */
+let baseTitle = 'Oxum Dev Dashboard';
+
 function applyVersion(version: string): void {
   const label = requireElement('app-version');
   label.textContent = `v${version}`;
   label.title = `Oxum Dev Dashboard ${version}`;
-  document.title = `Oxum Dev Dashboard ${version}`;
+  baseTitle = `Oxum Dev Dashboard ${version}`;
+  document.title = baseTitle;
 }
 
 function heightOf(settings: AppSettings, tab: StripTab): number {
@@ -3803,8 +3782,8 @@ function heightOf(settings: AppSettings, tab: StripTab): number {
       return settings.jiraHeight;
     case 'git':
       return settings.gitHeight;
-    case 'triage':
-      return settings.triageHeight;
+    case 'decisions':
+      return settings.decisionsHeight;
     case 'worktrees':
       return settings.worktreesHeight;
     case 'automations':
@@ -3830,7 +3809,7 @@ function heightKeyOf(
   | 'pullsHeight'
   | 'jiraHeight'
   | 'gitHeight'
-  | 'triageHeight'
+  | 'decisionsHeight'
   | 'worktreesHeight'
   | 'automationsHeight'
   | 'vaultHeight'
@@ -3844,8 +3823,8 @@ function heightKeyOf(
       return 'jiraHeight';
     case 'git':
       return 'gitHeight';
-    case 'triage':
-      return 'triageHeight';
+    case 'decisions':
+      return 'decisionsHeight';
     case 'worktrees':
       return 'worktreesHeight';
     case 'automations':

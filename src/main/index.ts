@@ -71,10 +71,12 @@ import { restoreAgentSessions } from './terminal/agent-restore.js';
 import { ConversationTracker } from './terminal/conversation-tracker.js';
 import { prepareConversation, stopCodexPreparations, type PreparedConversation } from './terminal/codex-conversation.js';
 import { agentRecordsFrom } from '@shared/agent-sessions.js';
-import type { AgentNotReopened, TerminalGroup } from '@shared/contracts.js';
+import type { AgentNotReopened, JiraIssue, TerminalGroup } from '@shared/contracts.js';
 import type { VaultState } from '@shared/vault.js';
 import { VaultFiles, removeExpiredFiles } from './vault/vault-files.js';
 import { VaultStore } from './vault/vault-store.js';
+import { DecisionService } from './decisions/decision-service.js';
+import { awaitsAnswer } from '@shared/decisions.js';
 
 /**
  * Development runs get their own data directory.
@@ -112,6 +114,12 @@ async function bootstrap(): Promise<void> {
   // a notification sent under the wrong one disappears without an error anywhere.
   registerNotificationIdentity();
   await app.whenReady();
+  /*
+   * Every terminal this app opens inherits the decisions folder, before the first one is spawned.
+   * That variable is the whole contract with an agent: it writes its card there and watches it for
+   * the answer, without knowing where this app keeps its state or that it is running at all.
+   */
+  process.env['OXUM_DECISIONS_DIR'] = AppPaths.decisions();
 
   const settingsStore = new SettingsStore(AppPaths.settings());
   const settings = await settingsStore.load();
@@ -309,12 +317,15 @@ async function bootstrap(): Promise<void> {
 
   // The token lives here, encrypted, and never crosses back to the renderer.
   const secrets = new SecretStore(AppPaths.jiraToken());
+  /** Assigned once the decision service exists, further down; a poll before that closes nothing. */
+  let closeDoneDecisions: (issues: readonly JiraIssue[]) => void = () => undefined;
   const jiraMonitor = new JiraMonitor(
     () => settingsStore.get(),
     secrets,
     (state) => {
       dashboardWindow.send(IpcChannel.JiraChanged, state);
       void runAutomations();
+      closeDoneDecisions(state.views.flatMap((view) => view.issues));
     },
   );
 
@@ -504,6 +515,22 @@ async function bootstrap(): Promise<void> {
     return state;
   };
 
+  /*
+   * The decision cards, routed to the dashboard like the vault: the settings window has no tab to
+   * show them in. Started before the window asks for anything, so the first read is already there.
+   */
+  const decisionService = new DecisionService(AppPaths.decisions(), (state) => {
+    dashboardWindow.send(IpcChannel.DecisionsChanged, state);
+  });
+  await decisionService.start(new Date());
+  app.on('will-quit', () => {
+    decisionService.stop();
+  });
+  // A card about a ticket that has since been finished asks a question nobody needs answered.
+  closeDoneDecisions = (issues) => {
+    void decisionService.closeDoneTickets(issues, new Date());
+  };
+
   /** A minute, which is finer than the shortest lifetime the form offers. */
   const VAULT_SWEEP_MS = 60_000;
   const vaultTimer = setInterval(() => {
@@ -660,11 +687,11 @@ async function bootstrap(): Promise<void> {
       // save cannot close a running one: `isUnreachable` exempts this prefix.
       actionId: `${RESERVED_ACTION_PREFIX}auto:${automationTabKey(prompt)}`,
       /*
-       * The rule's own name, and nothing else.
+       * The rule's name for a schedule, the target's label for an event (`tabTitleOf`).
        *
        * A tab called `web-app · rule` is indistinguishable from the next one, which on a board of
-       * cards is the exact problem notes were added to solve. The name is required for a rule to
-       * run at all, so this can never be empty.
+       * cards is the exact problem notes were added to solve, and an event rule opens one tab per
+       * target. Neither the name nor the label can be empty, so this never is.
        */
       title: automationTabTitle(title),
       file: resolved.file,
@@ -815,6 +842,7 @@ async function bootstrap(): Promise<void> {
     vaultFiles: () => vaultFiles,
     vaultState,
     pushVault,
+    decisions: () => decisionService,
     extensions: () => extensionsService,
     explorer: () => explorerService,
     editors: () => editorWindows,
@@ -1033,6 +1061,18 @@ async function bootstrap(): Promise<void> {
       defaultShell: resolveDefaultProfile(shells, settings.defaultShellProfileId),
       projects: resolveProjects(settings.projects),
       size: terminalSize,
+      resumePrompt: (conversationId) => {
+        const waiting = decisionService
+          .state()
+          .cards.filter((card) => awaitsAnswer(card) && card.source.session === conversationId);
+        if (waiting.length === 0) {
+          return null;
+        }
+        // Worded for any agent and any workspace: the app does not know how the card was written,
+        // only that this conversation wrote it, and the conversation itself remembers the rest.
+        const ids = waiting.map((card) => card.id).join(', ');
+        return `The dashboard restarted while you were waiting for an answer on decision card ${ids}. Start waiting for it again in the background, the way you did before, then carry on once it is answered.`;
+      },
     });
     agentsNotReopened = notReopened;
     console.log(`Reopened ${String(reopened)} of ${String(previousAgents.length)} agent session(s)`);

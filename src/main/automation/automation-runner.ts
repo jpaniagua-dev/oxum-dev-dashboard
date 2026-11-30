@@ -187,7 +187,7 @@ export class AutomationRunner {
         this.ports.notify(firing.target.label, firing.text);
         return { ok: true, message: `Notified: ${firing.target.label}` };
       case 'agent':
-        return (await this.ports.runAgent(firing.text, where, firing.ruleName))
+        return (await this.ports.runAgent(firing.text, where, tabTitleOf(firing)))
           ? { ok: true, message: `Started an agent on ${firing.target.label}` }
           : { ok: false, message: `Could not start an agent on ${firing.target.label}` };
       case 'shell':
@@ -212,7 +212,7 @@ export class AutomationRunner {
         if (firing.action.skill.length === 0) {
           return { ok: false, message: 'This rule runs a skill but names none' };
         }
-        return (await this.ports.runAgent(skillPrompt(firing.action.skill, firing.text), where, firing.ruleName))
+        return (await this.ports.runAgent(skillPrompt(firing.action.skill, firing.text), where, tabTitleOf(firing)))
           ? { ok: true, message: `Started /${firing.action.skill} on ${firing.target.label}` }
           : { ok: false, message: `Could not start /${firing.action.skill} on ${firing.target.label}` };
     }
@@ -247,3 +247,16 @@ export function forgetRule(
 }
 
 export type { AutomationRule };
+
+/**
+ * What an agent tab started by a rule is called: the rule's name for a schedule, the target for an
+ * event.
+ *
+ * A rule that fires on events opens one tab per target (its prompt carries the target's fields, and
+ * the tab is keyed on the prompt), so naming every one of them after the rule made ten tabs read
+ * alike on the board and in the Remote Control list, where the name is all there is to go on. A
+ * scheduled firing's target label is the rule's name already, so the schedule keeps its title.
+ */
+export function tabTitleOf(firing: AutomationFiring): string {
+  return firing.target.label.length > 0 ? firing.target.label : firing.ruleName;
+}

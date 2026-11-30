@@ -211,7 +211,7 @@ export function targetsFor(kind: TriggerKind, world: AutomationWorld): readonly 
         .filter((issue) => issue.isMine)
         .map((issue) => ({
           id: `issue:${issue.key}`,
-          label: `${issue.key} ${issue.summary}`,
+          label: `${issue.key}: ${issue.summary}`,
           fields: {
             key: issue.key,
             summary: issue.summary,

@@ -34,7 +34,7 @@ describe('asPatch', () => {
      * simply never remembered, and there was nothing to see. Every tab is checked here so the next one
      * added cannot repeat it, and `settings-store.test.ts` holds the other half.
      */
-    for (const tab of ['projects', 'pulls', 'jira', 'git', 'triage', 'worktrees']) {
+    for (const tab of ['projects', 'pulls', 'jira', 'git', 'decisions', 'worktrees']) {
       expect(asPatch({ activeStrip: tab })).toEqual({ activeStrip: tab });
     }
   });
@@ -130,6 +130,7 @@ describe('LOCAL_ONLY_KEYS', () => {
       'automationsHeight',
       'boardGroups',
       'boardPreviewRatio',
+      'decisionsHeight',
       'explorerHeight',
       'extensionsHeight',
       'gitDetailWidth',
@@ -144,7 +145,6 @@ describe('LOCAL_ONLY_KEYS', () => {
       'terminalColumns',
       'ticketsLayout',
       'todayHeight',
-      'triageHeight',
       'vaultHeight',
       'worktreesHeight',
     ]);
@@ -173,10 +173,10 @@ describe('LOCAL_ONLY_KEYS', () => {
     expect(asPatch({ boardPreviewRatio: '0.7' })).toEqual({});
   });
 
-  it('lets the dashboard persist the Triage tab height', () => {
+  it('lets the dashboard persist the Decisions tab height', () => {
     // Same trap as `pullsHeight` and `jiraHeight` before it: a height missing from `asPatch` is
     // dropped in total silence, and the tab reopens at the default on every launch.
-    expect(asPatch({ triageHeight: 512 })).toEqual({ triageHeight: 512 });
+    expect(asPatch({ decisionsHeight: 512 })).toEqual({ decisionsHeight: 512 });
   });
 
   it('lets the dashboard persist the Worktrees tab height', () => {

@@ -65,8 +65,8 @@
                 <button type="button" id="strip-tab-jira" class="strip__tab" role="tab">
                   Tickets
                 </button>
-                <button type="button" id="strip-tab-triage" class="strip__tab" role="tab">
-                  Triage
+                <button type="button" id="strip-tab-decisions" class="strip__tab" role="tab">
+                  Decisions<span class="strip__badge" id="decisions-badge" hidden></span>
                 </button>
                 <button type="button" id="strip-tab-git" class="strip__tab" role="tab">
                   Git
@@ -215,14 +215,6 @@
             </div>
 
             <!--
-          Triage: the sprints on the left, the last analysis of the selected one on the right.
-          Master-detail again, deliberately: the gesture is the same as the two panels above it, and
-          the only new idea in the tab is the `Analyse` button on a sprint row.
-
-          Every child is filled by `triage-panel.ts` with `textContent`: sprint names, ticket
-          summaries and model output all come from outside.
-        -->
-            <!--
           Rule cards in a grid and the Activity column beside them, no master-detail: a rule is a few
           fields and fits beside its neighbours, so a detail column for something readable in a card
           would be the Git tab's grammar applied where it buys nothing.
@@ -250,14 +242,11 @@
             <!-- Filled by `today-panel.ts`: one card per source switched on in the settings. -->
             <div class="today" id="strip-panel-today" role="tabpanel" hidden></div>
 
-            <div class="triage" id="strip-panel-triage" role="tabpanel" hidden>
-              <div class="pulls__repos" id="triage-sprints"></div>
-              <div class="pulls__main">
-                <div class="pulls__bar" id="triage-bar"></div>
-                <div class="pulls__list" id="triage-list"></div>
-              </div>
-              <div class="triage__overview" id="triage-overview"></div>
-            </div>
+            <!--
+          The decision cards agents left, one column, grouped by what they ask. Filled by
+          `decisions-panel.ts` with `textContent`: every card is a file another program wrote.
+        -->
+            <div class="decisions" id="strip-panel-decisions" role="tabpanel" hidden></div>
 
             <!--
           Worktrees: one flat list across every project, and no master-detail.

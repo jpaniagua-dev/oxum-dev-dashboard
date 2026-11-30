@@ -11,6 +11,7 @@ import {
 } from '@shared/agent-profile.js';
 import { namesItsSession, restorable, type AgentSessionRecord } from '@shared/agent-sessions.js';
 import { holdsConversation } from '@shared/claude-sessions.js';
+import { quotePrompt } from '@shared/automation.js';
 import type { AgentNotReopened, Project, ShellProfile, TerminalSize } from '@shared/contracts.js';
 import { buildInteractiveCommand, buildPlanCommand, launchArgs } from '../triage/work-command.js';
 import { resolveShellCommand, type TerminalManager } from './terminal-manager.js';
@@ -75,6 +76,14 @@ export function restoreAgentSessions(options: {
   defaultShell: ShellProfile | undefined;
   projects: readonly Project[];
   size: TerminalSize;
+  /**
+   * A first message for a conversation that was waiting on a decision card when the app quit.
+   *
+   * The agent was waiting through a background process, which died with the app: reopened with no
+   * message, it would sit at its prompt while its card still said it was waiting. `null` reopens it
+   * the ordinary way, waiting for its next message.
+   */
+  resumePrompt?: (conversationId: string) => string | null;
 }): { reopened: number; notReopened: AgentNotReopened[] } {
   const codex = isCodexProfile(options.profile);
   const notReopened: AgentNotReopened[] = [];
@@ -112,9 +121,14 @@ export function restoreAgentSessions(options: {
     const resume = namesItsSession(record)
       ? launchArgs(conversation, options.profile, record.title)
       : conversation;
-    const command = plan
+    const base = plan
       ? buildPlanCommand(options.profile, record.agent.model, resume)
       : buildInteractiveCommand(options.profile, record.agent.model, resume);
+    // Claude Code only: its prompt is a positional argument beside `--resume`. Codex resumes through
+    // a subcommand whose own arguments are not this, and a plan session is left to its prompts.
+    const prompt = !codex && !plan ? (options.resumePrompt?.(id) ?? null) : null;
+    const command =
+      base.length > 0 && prompt !== null ? `${base} "${quotePrompt(prompt)}"` : base;
     if (command.length === 0) {
       notReopened.push({
         title: record.title,

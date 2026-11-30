@@ -19,14 +19,13 @@ ones the workflow allows from the current status, read when the menu opens. Writ
 Jira.
 
 **Work on this...** asks for the project, then starts the agent on the ticket in a terminal tab
-titled after both (`web-app - PROJ-123: Migrate to Angular 22`), exactly as the Triage tab does: the same skill (Settings → Agent → **Skill for Work on this**, such
+titled after both (`web-app - PROJ-123: Migrate to Angular 22`): the skill (Settings → Agent → **Skill for Work on this**, such
 as `/ticket`), the same tab for the same ticket, and the same Jira writes afterwards (active sprint,
 assigned to you, in progress). **Work on this in plan mode...** does the same, the session starting in
 the agent's plan mode; it is greyed when Settings → Agent → Advanced has no **Plan mode arguments**.
 
-**Analyse this ticket** runs the Triage tab's analysis on that ticket alone, without leaving the tab.
-The strip says when it starts, then gives the verdict (`PROJ-123: Ready to build, 2 points`); the
-whole answer, its reason and its question, is in the Triage tab under the ticket's sprint. A ticket
+**Analyse this ticket** runs an agent's analysis on that ticket alone, without leaving the tab.
+The strip says when it starts, then gives the verdict (`PROJ-123: Ready to build, 2 points`). A ticket
 in progress can be analysed this way, unlike in a sprint run; a finished one cannot. One analysis
 runs at a time, so the entry is greyed while one is going. It writes nothing to Jira.
 

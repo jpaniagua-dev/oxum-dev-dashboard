@@ -78,6 +78,14 @@ export const AppPaths = {
    */
   vault: (): string => join(app.getPath('userData'), 'vault.bin'),
   /**
+   * The decision cards coding agents leave for the Decisions tab, one JSON file each.
+   *
+   * A folder and not a file because the agents write in it too, each its own card: one shared file
+   * would need a lock between processes that do not know about each other. Handed to every terminal
+   * as `OXUM_DECISIONS_DIR`, which is how an agent finds it without knowing where this app lives.
+   */
+  decisions: (): string => join(app.getPath('userData'), 'decisions'),
+  /**
    * Bodies posted to pull requests, one file per review.
    *
    * Written before the post and **kept after it**, exactly like a commit message and for the same

@@ -14,7 +14,7 @@ page of the tab you are using.
   - [Pull requests](tabs/pull-requests.md): the pull requests that involve you, and their review.
   - [Worktrees](tabs/worktrees.md): every worktree of every project, created and removed in place.
   - [Tickets](tabs/tickets.md): Jira issues and local tickets, as a list or a board.
-  - [Triage](tabs/triage.md): a sprint classified by an agent, and tickets handed over to it.
+  - [Decisions](tabs/decisions.md): what your coding agents are waiting on you for, with a count.
   - [Git](tabs/git.md): the commit graph of one repository, staging, commit, checkout, merge and undo.
   - [Rules](tabs/rules.md): automations that act on their own.
   - [Vault](tabs/vault.md): secrets kept out of `.env` files and chats.

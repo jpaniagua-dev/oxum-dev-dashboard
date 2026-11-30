@@ -17,7 +17,7 @@ export const LOCAL_ONLY_KEYS: ReadonlySet<string> = new Set([
   'pullsHeight',
   'jiraHeight',
   'gitHeight',
-  'triageHeight',
+  'decisionsHeight',
   'worktreesHeight',
   'automationsHeight',
   'vaultHeight',
@@ -62,7 +62,7 @@ export function asPatch(value: unknown): Partial<AppSettings> {
   if (typeof input.pullsHeight === 'number') patch.pullsHeight = input.pullsHeight;
   if (typeof input.jiraHeight === 'number') patch.jiraHeight = input.jiraHeight;
   if (typeof input.gitHeight === 'number') patch.gitHeight = input.gitHeight;
-  if (typeof input.triageHeight === 'number') patch.triageHeight = input.triageHeight;
+  if (typeof input.decisionsHeight === 'number') patch.decisionsHeight = input.decisionsHeight;
   if (typeof input.worktreesHeight === 'number') patch.worktreesHeight = input.worktreesHeight;
   if (typeof input.automationsHeight === 'number')
     patch.automationsHeight = input.automationsHeight;

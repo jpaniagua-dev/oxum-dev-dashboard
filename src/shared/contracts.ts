@@ -11,6 +11,7 @@ import type {
 } from './explorer.js';
 import type { LocalTicketDraft, LocalTicketResult, LocalTicketsState } from './local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from './vault.js';
+import type { DecisionResult, DecisionsState } from './decisions.js';
 import type { TodayChannels, TodayDigestState } from './today.js';
 import type { TipeeState } from './tipee.js';
 /**
@@ -1450,7 +1451,7 @@ export type StripTab =
   | 'pulls'
   | 'jira'
   | 'git'
-  | 'triage'
+  | 'decisions'
   | 'worktrees'
   | 'automations'
   | 'vault'
@@ -1474,7 +1475,8 @@ export type StripTab =
  *
  * The order is the display order, the same as the buttons in `index.html`. It was the order the
  * tabs were added in until 2026-10-02, when it was rearranged on request to follow the work:
- * projects, pull requests, worktrees, tickets, triage, git, then the tools. A new tab still goes at
+ * projects, pull requests, worktrees, tickets, triage (decisions since 14.0.0, in the same place),
+ * git, then the tools. A new tab still goes at
  * the END, because inserting one moves the others under a cursor that has learnt where they are.
  * Today is the one exception, first on request: it is the summary the day starts from.
  */
@@ -1484,7 +1486,7 @@ export const STRIP_TABS: readonly StripTab[] = [
   'pulls',
   'worktrees',
   'jira',
-  'triage',
+  'decisions',
   'git',
   'automations',
   'vault',
@@ -1996,10 +1998,10 @@ export interface AppSettings {
    */
   gitHeight: number;
   /**
-   * Height of the Triage tab. Sized like the Git tab rather than like the status table: it lists a
-   * sprint's tickets grouped by verdict, which is read for a while and not glanced at.
+   * Height of the Decisions tab. Sized like the Git tab rather than like the status table: a card
+   * carries a paragraph of context and a field to answer in, which is read, not glanced at.
    */
-  triageHeight: number;
+  decisionsHeight: number;
   /**
    * Height of the Worktrees tab.
    *
@@ -2584,6 +2586,14 @@ export const IpcChannel = {
   AutoRunsChanged: 'auto-runs:changed',
   /** invoke: () => AutoRunRecord[], for the first paint, before any poll has come round */
   AutoRunsRefresh: 'auto-runs:refresh',
+  /** invoke: () => DecisionsState, the open decision cards agents left */
+  DecisionsRead: 'decisions:read',
+  /** invoke: (id, text) => DecisionResult, writes the answer into the card the agent is watching */
+  DecisionAnswer: 'decisions:answer',
+  /** invoke: (id) => DecisionResult, closes a card without an answer */
+  DecisionDismiss: 'decisions:dismiss',
+  /** on: (state: DecisionsState) => void, pushed whenever the folder's open cards change */
+  DecisionsChanged: 'decisions:changed',
   /** on: (state: TriageState) => void, pushed when the sprint list, a result or the running flag moves */
   TriageChanged: 'triage:changed',
   /** invoke: () => TriageState, re-reads the sprints from Jira and returns the stored results */
@@ -3108,6 +3118,13 @@ export interface RendererApi {
   /** Throws away a vault this account cannot read, after a confirmation in the main process. */
   resetVault(): Promise<VaultState>;
   onVaultChanged(listener: (state: VaultState) => void): () => void;
+  /** The open decision cards, read from the folder agents write them to. */
+  readDecisions(): Promise<DecisionsState>;
+  /** Answers one card; the agent watching it wakes up with the text. */
+  answerDecision(id: string, text: string): Promise<DecisionResult>;
+  /** Closes one card without an answer; an agent waiting on it stops. */
+  dismissDecision(id: string): Promise<DecisionResult>;
+  onDecisionsChanged(listener: (state: DecisionsState) => void): () => void;
   /** What both coding agents have installed. Read on demand, never polled. */
   readExtensions(): Promise<ExtensionsView>;
   /** One folder of a project, `''` being its root. */

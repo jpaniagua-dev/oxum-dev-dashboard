@@ -159,9 +159,17 @@ describe('sanitizeSettings', () => {
      * into `projects` and the tab was never remembered. A whole tab's persistence failing in silence
      * is what this loop is here to stop happening to the next one.
      */
-    for (const tab of ['projects', 'pulls', 'jira', 'git', 'triage', 'worktrees'] as const) {
+    for (const tab of ['projects', 'pulls', 'jira', 'git', 'decisions', 'worktrees'] as const) {
       expect(sanitizeSettings({ activeStrip: tab }).activeStrip).toBe(tab);
     }
+  });
+
+  it('reopens on the Decisions tab, at the same height, when the saved tab was Triage', () => {
+    // The Decisions tab took the Triage tab's place: a file written before keeps its tab and height.
+    const migrated = sanitizeSettings({ activeStrip: 'triage', triageHeight: 520 });
+    expect(migrated.activeStrip).toBe('decisions');
+    expect(migrated.decisionsHeight).toBe(520);
+    expect(sanitizeSettings({ triageHeight: 520, decisionsHeight: 300 }).decisionsHeight).toBe(300);
   });
 
   it('falls back to the projects tab for a strip it does not know', () => {

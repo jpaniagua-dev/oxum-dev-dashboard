@@ -188,6 +188,8 @@ import {
   renameWorktree,
   worktreesRootFor,
 } from './git/native-worktree.js';
+import type { DecisionResult, DecisionsState } from '@shared/decisions.js';
+import type { DecisionService } from './decisions/decision-service.js';
 import {
   LOCAL_KEY_PREFIX,
   readDraft,
@@ -225,6 +227,7 @@ export interface IpcDependencies {
   readonly vaultState: () => VaultState;
   /** Pushes the vault to the dashboard after a change. Routed, never broadcast: see the channel. */
   readonly pushVault: () => VaultState;
+  readonly decisions: () => DecisionService;
   readonly extensions: () => ExtensionsService;
   readonly explorer: () => ExplorerService;
   readonly editors: () => EditorWindows;
@@ -2237,6 +2240,30 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return deps.extensions().act(action, (ask) => confirm(event, ask));
     },
   );
+
+  /*
+   * The decision cards. Ids and answers arrive from the renderer and are checked again here: the id
+   * becomes a file name, so the service refuses one outside its whitelist, and an answer that is not
+   * a string is refused rather than written as `undefined`.
+   */
+  ipcMain.handle(IpcChannel.DecisionsRead, async (): Promise<DecisionsState> =>
+    deps.decisions().refresh(),
+  );
+  ipcMain.handle(
+    IpcChannel.DecisionAnswer,
+    async (_event, id: unknown, text: unknown): Promise<DecisionResult> => {
+      if (typeof id !== 'string' || typeof text !== 'string' || text.trim().length === 0) {
+        return { ok: false, message: 'An answer needs some text' };
+      }
+      return deps.decisions().answer(id, text, new Date());
+    },
+  );
+  ipcMain.handle(IpcChannel.DecisionDismiss, async (_event, id: unknown): Promise<DecisionResult> => {
+    if (typeof id !== 'string') {
+      return { ok: false, message: 'That card id could not be read' };
+    }
+    return deps.decisions().dismiss(id, new Date());
+  });
 
   ipcMain.handle(IpcChannel.VaultRead, async (): Promise<VaultState> => {
     // Swept before it answers, so a file whose time ran out while the app was closed is never
