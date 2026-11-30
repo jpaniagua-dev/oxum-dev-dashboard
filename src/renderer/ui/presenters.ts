@@ -146,9 +146,8 @@ export function presentPullVerdict(verdict: PullVerdict, current: boolean): Pill
  * What a run over one repository left out, in the fewest words that stay true.
  *
  * Empty when it left nothing out, because a line reading "0 skipped" is a line the eye reads every
- * time to learn nothing. It is the only place the reader is told the list is partial, which is the
- * same job `describeCoverage` does for the Triage tab and the same failure it guards against: a
- * shortened list and a quiet week look identical.
+ * time to learn nothing. It is the only place the reader is told the list is partial, and the
+ * failure it guards against is silent: a shortened list and a quiet week look identical.
  */
 export function describeReviewCoverage(run: PullReviewRun | undefined): string {
   if (run === undefined) {

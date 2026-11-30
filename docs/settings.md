@@ -68,15 +68,15 @@ The page says so when sessions opened from a ticket skip the agent's permission 
 `fable`, `opus`, `sonnet` and `haiku` sit under each field: a click fills it, a second click empties
 it. A full model name can be typed too. Another agent's field takes the names its documentation gives.
 
-- **Sprint triage** reads every ticket of a sprint: a fast model keeps it cheap.
-- **Working on a ticket** implements it in a terminal tab (**Work on this**): the run that writes code.
+- **Working on a ticket** implements it in a terminal tab (**Work on this**, **Take charge**): the
+  run that writes code.
 - **Commit messages** writes a message from the staged changes (**Generate**).
 - **Pull request reviews** checks a patch against your standards.
 
 Advanced, in three groups:
 
-- **How the app starts the agent**: the **command for background runs** (answers and exits: triage,
-  commit messages, reviews) and the **command for terminal sessions** (opens a session in a tab).
+- **How the app starts the agent**: the **command for background runs** (answers and exits: commit
+  messages, reviews) and the **command for terminal sessions** (opens a session in a tab).
   They are templates, not shell lines: `{model}` becomes the **model option**. **Plan mode
   arguments** follow the program when a session starts in plan mode, such as **Work on this in plan
   mode**; for Claude Code, `{model} --permission-mode plan --allow-dangerously-skip-permissions`, and
@@ -92,9 +92,9 @@ Advanced, in three groups:
   full path reaches one that is not on `PATH`.
 - **Handing over a ticket**: the **starting folder** of sessions, so they read the instructions
   several repositories share (empty starts in the repository), and the skills (**Skill for Work on
-  this**, **Skill for unattended runs**, **Skill for review feedback**): a slash command such as
-  `/ticket` to hand work to instead of the app's own prompt. **Skill for Work on this** serves the
-  Triage tab and the Tickets tab alike.
+  this**, **Skill for Take charge**, **Skill for review feedback**): a slash command such as
+  `/ticket` to hand work to instead of the app's own prompt. **Skill for Take charge** is run as
+  `/<skill> PROJ-123` and decides on its own whether to do the ticket or to ask.
 
 ## Tickets
 

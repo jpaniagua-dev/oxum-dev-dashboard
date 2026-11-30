@@ -1,5 +1,4 @@
-import type { JiraIssue, TriagedTicket } from '@shared/contracts.js';
-import { VERDICT_LABEL } from './triage-labels.js';
+import type { JiraIssue } from '@shared/contracts.js';
 
 /*
  * The pure part of a ticket's right-click menu in the Tickets tab: what the entries say and copy.
@@ -79,47 +78,30 @@ export function workOnTicketItem(
 }
 
 /**
- * "Analyse this ticket": the Triage tab's analysis, on this ticket alone.
+ * "Take charge": hands the ticket to an agent that decides on its own whether to do it or to ask.
  *
- * A ticket in progress is allowed, unlike in a sprint run: here it is asked for by name. A finished one
- * is not, its row would be dropped from the Triage tab at the next refresh.
+ * Greyed on a local ticket, whose skill reads Jira, and on a finished one, which has nothing left to
+ * take on. No project is asked for: the agent finds the repository itself.
  */
-export function analyseTicketItem(
-  issue: Pick<JiraIssue, 'key' | 'source' | 'stage'>,
-  running: boolean,
-): TicketWorkItem {
-  const label = 'Analyse this ticket';
+export function takeChargeItem(issue: Pick<JiraIssue, 'key' | 'source' | 'stage'>): TicketWorkItem {
+  const label = 'Take charge';
   if (issue.source === 'local') {
     return {
       label,
-      hint: 'Local tickets cannot be analysed: the analysis reads Jira',
+      hint: 'Local tickets cannot be handed to an agent: its skill reads Jira',
       disabled: true,
     };
   }
   if (issue.stage === 'done') {
     return {
       label,
-      hint: `${issue.key} is done: there is nothing left to analyse`,
+      hint: `${issue.key} is done: there is nothing left to take on`,
       disabled: true,
     };
   }
-  if (running) {
-    return { label, hint: 'An analysis is already running', disabled: true };
-  }
   return {
     label,
-    hint: `Runs the Triage analysis on ${issue.key} alone; the verdict lands in the Triage tab, under its sprint`,
+    hint: `The agent reads ${issue.key}, does it if it is ready, and asks otherwise`,
     disabled: false,
   };
-}
-
-/** The strip's line once a ticket is analysed: `PROJ-123: Ready to build, 2 points`. */
-export function verdictMessage(
-  ticket: Pick<TriagedTicket, 'key' | 'verdict' | 'estimate'>,
-): string {
-  const points =
-    ticket.estimate === null
-      ? ''
-      : `, ${ticket.estimate} ${ticket.estimate === 1 ? 'point' : 'points'}`;
-  return `${ticket.key}: ${VERDICT_LABEL[ticket.verdict]}${points}`;
 }

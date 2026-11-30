@@ -46,7 +46,6 @@ import { registerIpcHandlers } from './ipc.js';
 import { JiraMonitor } from './jira/jira-monitor.js';
 import { DigestService } from './today/digest-service.js';
 import { TipeeMonitor } from './today/tipee-monitor.js';
-import { TriageService } from './triage/triage-service.js';
 import { buildJql, searchIssues } from './jira/jira-service.js';
 import { SecretStore } from './store/secret-store.js';
 import { sameProjectSet } from '@shared/project-order.js';
@@ -547,14 +546,6 @@ async function bootstrap(): Promise<void> {
     clearInterval(vaultTimer);
   });
 
-  // Triage shares the Jira credentials and nothing else: it is pulled, never polled.
-  const triageService = new TriageService(
-    () => settingsStore.get(),
-    secrets,
-    (state) => dashboardWindow.send(IpcChannel.TriageChanged, state),
-  );
-  await triageService.load();
-
   /*
    * The review agent, with its ports handed in rather than imported.
    *
@@ -838,7 +829,6 @@ async function bootstrap(): Promise<void> {
       return result;
     },
     hasTipeePassword: async () => (await tipeeSecrets.read()).length > 0,
-    triage: () => triageService,
     vault: () => vaultStore,
     vaultFiles: () => vaultFiles,
     vaultState,
@@ -849,7 +839,6 @@ async function bootstrap(): Promise<void> {
     editors: () => editorWindows,
     panelEditor: () => panelEditor,
     localTickets: () => localTickets,
-    triageFile: AppPaths.triage(),
     update: () => update,
     automations: automationState,
     clearAutomationLog: () => {

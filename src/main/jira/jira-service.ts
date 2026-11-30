@@ -287,95 +287,6 @@ export async function moveToSprint(
     : { ok: false, message: result.message };
 }
 
-/**
- * Writes a story point estimate.
- *
- * Takes the field id rather than finding it, because finding it costs a call that returns every field
- * on the site and the answer does not change between tickets: `findStoryPointField` is run once per
- * handoff and the id is passed down. See its own note for why the id cannot be hardcoded.
- */
-export async function setStoryPoints(
-  credentials: JiraCredentials,
-  key: string,
-  fieldId: string,
-  points: number,
-): Promise<{ ok: boolean; message: string }> {
-  const result = await call(credentials, `/rest/api/3/issue/${encodeURIComponent(key)}`, {
-    method: 'PUT',
-    body: { fields: { [fieldId]: points } },
-  });
-  return result.status === 'ok'
-    ? { ok: true, message: `${key} estimated at ${points}` }
-    : { ok: false, message: result.message };
-}
-
-/**
- * Finds the site's story point field, the one thing this app cannot know in advance.
- *
- * There is no fixed id. A company-managed project calls it `Story Points`, a team-managed one calls it
- * `Story point estimate`, and the `customfield_xxxxx` behind either is allocated per site, which is
- * exactly why the Jira tab never displays the value. Writing it means asking `/rest/api/3/field` what
- * it is called here, and taking the answer as authoritative rather than guessing a number.
- *
- * Returns `null` when the site has no such field, and the caller then skips the estimate and says so:
- * a handoff must not fail over a field that may not exist.
- */
-export async function findStoryPointField(
-  credentials: JiraCredentials,
-): Promise<{ fieldId: string | null; error: string | null }> {
-  const result = await call(credentials, '/rest/api/3/field');
-  if (result.status === 'error') {
-    return { fieldId: null, error: result.message };
-  }
-  return { fieldId: pickStoryPointField(result.body), error: null };
-}
-
-/**
- * Names a story point field would answer to, most specific first.
- *
- * Ordered because a site can carry more than one: `Story point estimate` is the built-in of a
- * team-managed project while `Story Points` is often a custom field left over from a migration, and
- * picking whichever came back first in an unordered payload would write to the one the board does not
- * read. Compared case-insensitively, Jira's own casing being inconsistent across the two.
- */
-const STORY_POINT_FIELD_NAMES: readonly string[] = [
-  'story point estimate',
-  'story points',
-  'story point',
-];
-
-/**
- * Picks the field out of `/rest/api/3/field`. Exported for testing: the payload is a few hundred
- * entries on a real site and the interesting behaviour is which one wins.
- */
-export function pickStoryPointField(body: unknown): string | null {
-  const numeric = new Map<string, string>();
-  for (const entry of asArray(body)) {
-    const field = asRecord(entry);
-    const id = field['id'];
-    const name = field['name'];
-    if (typeof id !== 'string' || typeof name !== 'string') {
-      continue;
-    }
-    // Number-typed only. A site can carry a text field named "Story points" left behind by an import,
-    // and a PUT of a number into it either fails or stores something the board cannot add up.
-    if (asRecord(field['schema'])['type'] !== 'number') {
-      continue;
-    }
-    const normalised = name.trim().toLowerCase();
-    if (!numeric.has(normalised)) {
-      numeric.set(normalised, id);
-    }
-  }
-  for (const candidate of STORY_POINT_FIELD_NAMES) {
-    const found = numeric.get(candidate);
-    if (found !== undefined) {
-      return found;
-    }
-  }
-  return null;
-}
-
 /** The account id behind the token, needed to assign anything. */
 export async function readMyAccountId(
   credentials: JiraCredentials,
@@ -425,13 +336,13 @@ function asRecord(value: unknown): Record<string, unknown> {
 }
 
 /**
- * Lists the sprints that can still be planned, for the Triage tab.
+ * Lists the sprints that can still be planned, for the handoff's move into the active one.
  *
  * Read through the Agile API and not through an issue's sprint field, for the reason story points
  * are not shown either: that field is a `customfield_xxxxx` whose number differs from site to site,
  * so reading it means discovering it first. A board answers the same question by name.
  *
- * Closed sprints are left out: triage is about what to build next.
+ * Closed sprints are left out: nothing is moved into one.
  */
 export async function listSprints(
   credentials: JiraCredentials,
@@ -489,136 +400,8 @@ function rankState(state: string): number {
   return state === 'active' ? 0 : 1;
 }
 
-/**
- * Reads a sprint's issues with their descriptions, for the analysis.
- *
- * A separate call from the tab's own search because it asks for `description`, which the list never
- * shows and which is the bulk of the payload. `renderedFields` is not requested: the analysis reads
- * the text, and Jira's HTML rendering would only add markup for a model to strip.
- */
-export async function readSprintIssues(
-  credentials: JiraCredentials,
-  sprintId: number,
-): Promise<{ issues: SprintIssue[]; error: string | null }> {
-  const answer = await call(
-    credentials,
-    `/rest/agile/1.0/sprint/${sprintId}/issue?maxResults=${MAX_RESULTS}` +
-      '&fields=summary,status,assignee,description',
-  );
-  if (answer.status === 'error') {
-    return { issues: [], error: answer.message };
-  }
-
-  const issues: SprintIssue[] = [];
-  for (const value of asArray(asRecord(answer.body)['issues'])) {
-    const issue = toSprintIssue(value);
-    if (issue !== null) {
-      issues.push(issue);
-    }
-  }
-  return { issues, error: null };
-}
-
-/** One issue of an Agile API answer, as the analysis reads it, or `null` without a key. */
-export function toSprintIssue(value: unknown): SprintIssue | null {
-  const issue = asRecord(value);
-  const key = issue['key'];
-  if (typeof key !== 'string') {
-    return null;
-  }
-  const fields = asRecord(issue['fields']);
-  const status = asRecord(fields['status']);
-  const assignee = asRecord(fields['assignee']);
-  return {
-    key,
-    summary: typeof fields['summary'] === 'string' ? fields['summary'] : '',
-    status: typeof status['name'] === 'string' ? status['name'] : '',
-    // Same rule as `parseIssues`: the **category** is what says where a ticket stands, because a
-    // status name is per-project and renamed at will. Free here, the `status` field already carries
-    // it, and it is what lets a run skip what somebody is already working on.
-    stage: asStage(asRecord(status['statusCategory'])['key']),
-    assignee: typeof assignee['displayName'] === 'string' ? assignee['displayName'] : '',
-    // The account id and not the email: Jira Cloud hides `emailAddress` under the site's privacy
-    // settings, and a scope that quietly matched nobody would look exactly like a sprint with no
-    // ticket of yours in it. Same reasoning that makes every write take an `accountId`.
-    accountId: typeof assignee['accountId'] === 'string' ? assignee['accountId'] : '',
-    description: flattenDocument(fields['description']),
-  };
-}
-
-/** One ticket and the open sprint it sits in, for an analysis of that ticket alone. */
-export interface TriageIssue {
-  readonly issue: SprintIssue | null;
-  /** The ticket's current open sprint, or `null` when it is in none (the backlog). */
-  readonly sprint: { readonly id: number; readonly name: string } | null;
-}
-
-/**
- * Reads one ticket with its description and its sprint, for an analysis of that ticket alone.
- *
- * The Agile API's issue resource and not `/rest/api/3/issue`: it hands back `sprint` by name, where
- * the platform API only has the site-specific `customfield_xxxxx` that `listSprints` avoids for the
- * same reason. `sprint` is the open one; a ticket whose sprints are all closed has none.
- */
-export async function readIssueForTriage(
-  credentials: JiraCredentials,
-  key: string,
-): Promise<TriageIssue & { error: string | null }> {
-  const answer = await call(
-    credentials,
-    `/rest/agile/1.0/issue/${encodeURIComponent(key)}?fields=summary,status,assignee,description,sprint`,
-  );
-  if (answer.status === 'error') {
-    return { issue: null, sprint: null, error: answer.message };
-  }
-  return { ...readTriageIssue(answer.body), error: null };
-}
-
-/** Reads the Agile API's answer for one issue: the ticket, and its open sprint if it has one. */
-export function readTriageIssue(body: unknown): TriageIssue {
-  const sprint = asRecord(asRecord(asRecord(body)['fields'])['sprint']);
-  const id = sprint['id'];
-  const name = sprint['name'];
-  return {
-    issue: toSprintIssue(body),
-    sprint: typeof id === 'number' && typeof name === 'string' ? { id, name } : null,
-  };
-}
-
-export interface SprintIssue {
-  readonly key: string;
-  readonly summary: string;
-  readonly status: string;
-  /** From `statusCategory`, never from the status name: what tells a run which tickets to skip. */
-  readonly stage: IssueStage;
-  readonly assignee: string;
-  /** Assignee's account id, or empty when unassigned. The only identity a scope can match on. */
-  readonly accountId: string;
-  readonly description: string;
-}
-
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
-}
-
-/**
- * Flattens an Atlassian Document Format body to plain text.
- *
- * ADF is a tree of nodes whose text lives in `text` leaves; walking it is enough for an analysis,
- * which needs the words and not the formatting. A `null` description is normal and common, so it
- * returns an empty string rather than being treated as a failure.
- */
-export function flattenDocument(node: unknown): string {
-  if (typeof node === 'string') {
-    return node;
-  }
-  const record = asRecord(node);
-  const text = record['text'];
-  const own = typeof text === 'string' ? text : '';
-  const children = asArray(record['content']).map(flattenDocument).join('');
-  // Block nodes are separated by a newline so headings and list items do not run together.
-  const separator = record['type'] === 'paragraph' || record['type'] === 'heading' ? '\n' : '';
-  return `${own}${children}${separator}`;
 }
 
 function asStage(key: unknown): IssueStage {

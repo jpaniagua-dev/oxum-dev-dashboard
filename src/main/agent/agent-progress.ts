@@ -1,4 +1,10 @@
-import type { TriagePhase } from '@shared/contracts.js';
+/**
+ * Where a run has got to, named after what the reader sees rather than after the protocol:
+ * `reading` covers every tool the model uses to open the codebase, and `answering` is the stretch
+ * where nothing else will happen until the answer lands, which is exactly when a silent screen
+ * looks broken.
+ */
+export type AgentPhase = 'starting' | 'reading' | 'answering' | 'done';
 
 /**
  * Turns one `stream-json` event into something a human can read while they wait.
@@ -10,7 +16,7 @@ import type { TriagePhase } from '@shared/contracts.js';
  * Pure, so the mapping is tested rather than discovered in front of a stalled bar.
  */
 export interface ProgressStep {
-  readonly phase: TriagePhase;
+  readonly phase: AgentPhase;
   /** One short line, already human-facing. Empty means "keep whatever was showing". */
   readonly detail: string;
   /** Whether this event is a unit of work worth counting in the step total. */
@@ -26,7 +32,7 @@ export function readProgress(event: unknown): ProgressStep | null {
   switch (record['type']) {
     case 'system':
       // `init` is the only system event worth showing: the hook chatter around it is ours, not the
-      // model's, and naming it would describe the dashboard rather than the sprint.
+      // model's, and naming it would describe the dashboard rather than the work.
       return record['subtype'] === 'init'
         ? { phase: 'starting', detail: 'Session started', counts: false }
         : null;

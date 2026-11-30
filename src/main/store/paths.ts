@@ -23,18 +23,12 @@ export const AppPaths = {
    */
   commitMessages: (): string => join(app.getPath('userData'), 'commit-messages'),
   /**
-   * Last triage per sprint.
-   *
-   * Its own file rather than a key in `settings.json`: this is a result, not a preference, it is
-   * rewritten by a long-running analysis, and a settings save must never be able to drop it.
-   */
-  triage: (): string => join(app.getPath('userData'), 'triage.json'),
-  /**
    * The last review of each pull request.
    *
-   * Its own file for the reasons `triage.json` has one, plus a third: these rows describe things
-   * that happened on **GitHub**, so they are the record of what was said publicly and under whose
-   * name. A settings save must never be able to drop that.
+   * Its own file rather than a key in `settings.json`: this is a result, not a preference, it is
+   * rewritten by a long-running run, and these rows describe things that happened on **GitHub**, so
+   * they are the record of what was said publicly and under whose name. A settings save must never
+   * be able to drop that.
    */
   pullReviews: (): string => join(app.getPath('userData'), 'pull-reviews.json'),
   /**

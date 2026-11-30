@@ -125,9 +125,6 @@ export function asPatch(value: unknown): Partial<AppSettings> {
   // The three model names. Accepted as typed and normalised by the store, which is the single place
   // that decides what a model name is: rejecting here as well would mean two answers to that question,
   // and the one that silently dropped the value would be this one.
-  if (typeof input.agentAnalysisModel === 'string') {
-    patch.agentAnalysisModel = input.agentAnalysisModel;
-  }
   if (typeof input.agentWorkModel === 'string') patch.agentWorkModel = input.agentWorkModel;
   if (typeof input.agentCommitModel === 'string') patch.agentCommitModel = input.agentCommitModel;
   if (typeof input.agentReviewModel === 'string') patch.agentReviewModel = input.agentReviewModel;
@@ -143,7 +140,9 @@ export function asPatch(value: unknown): Partial<AppSettings> {
   if (typeof input.worktreeHelper === 'string') patch.worktreeHelper = input.worktreeHelper.trim();
   if (typeof input.worktreesRoot === 'string') patch.worktreesRoot = input.worktreesRoot.trim();
   if (typeof input.handoffAsk === 'string') patch.handoffAsk = input.handoffAsk.trim();
-  if (typeof input.handoffAuto === 'string') patch.handoffAuto = input.handoffAuto.trim();
+  if (typeof input.handoffTakeCharge === 'string') {
+    patch.handoffTakeCharge = input.handoffTakeCharge.trim();
+  }
   if (typeof input.handoffFeedback === 'string') patch.handoffFeedback = input.handoffFeedback.trim();
   if (typeof input.workspaceRoot === 'string') patch.workspaceRoot = input.workspaceRoot.trim();
   if (typeof input.codexCommand === 'string') patch.codexCommand = input.codexCommand;

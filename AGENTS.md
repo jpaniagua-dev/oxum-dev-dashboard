@@ -121,7 +121,7 @@ exceptions:
   another CLI) each saying what picking it means, then `Test`, then the model for each task.
   The templates live under Advanced, in three titled groups, and the page says when the
   interactive command skips permissions. The model fields are named after the task they change
-  (`Sprint triage`, not `Triage analysis`), offer Claude Code's aliases as buttons under the
+  (`Working on a ticket`, not `Work model`), offer Claude Code's aliases as buttons under the
   field while that is the agent (`CLAUDE_CODE_MODEL_ALIASES`; a `datalist` was tried and hid them
   until the field had focus), name the agent in the placeholder (`Claude Code default`), and say
   an invalid name under the field. Another agent keeps a free field: its model names are its own
@@ -194,14 +194,14 @@ exceptions:
 - **Only a `server` session shows a server phase.** A `task` or a shell shares its project'''s row and
   has nothing to do with what `ng serve` is up to; painting that row'''s phase on it would be a card
   claiming something about a process it does not own.
-- **The board draws two kinds of card, and the second one has no session behind it.** Two agent
-  runs in this app never get a pty, by design: the sprint analysis and the pull request review both
-  produce a payload the app parses rather than output a reader watches, so they go through
-  `runAgent` and a pipe. A board that painted only `TerminalSession`s therefore showed neither, and
-  a surface whose whole subject is "what have I got running" with two running agents missing from it
-  misleads by omission, which is the same failure `normalizeGroups` exists to prevent one level down.
-  `shared/job-run.ts` shapes both service states into a `JobRun`; the board draws a run and never
-  learns what a sprint or a pull request is.
+- **The board draws two kinds of card, and the second one has no session behind it.** The pull
+  request review never gets a pty, by design: it produces a payload the app parses rather than
+  output a reader watches, so it goes through `runAgent` and a pipe. A board that painted only
+  `TerminalSession`s therefore did not show it, and a surface whose whole subject is "what have I got
+  running" with a running agent missing from it misleads by omission, which is the same failure
+  `normalizeGroups` exists to prevent one level down. `shared/job-run.ts` shapes the service state
+  into a `JobRun`; the board draws a run and never learns what a pull request is. The sprint
+  analysis had a card of its own until it was removed after 14.0.0.
 - **A job card cannot unfold, has no menu, and LEAVES when its run ends.** Three consequences of one
   fact. There is no scrollback to tail, so the detail line the run reports is already the whole
   preview; everything a session's menu offers acts on a tab, and there is no tab, so a click brings
@@ -209,8 +209,8 @@ exceptions:
   which there are none, so a job exists exactly while it runs. There is no `exited` job card and no
   dismissal gesture: the result lands in the run's own tab, and a finished card would need a way to
   clear it that nothing else here has.
-- **A job's card id is stable per KIND, not per run.** Both services enforce one run at a time, so a
-  kind identifies a run uniquely while one exists. Keying on the sprint or the review target instead
+- **A job's card id is stable per KIND, not per run.** The review enforces one run at a time, so a
+  kind identifies a run uniquely while one exists. Keying on the review target instead
   would give every run a fresh card at the default position, throwing away wherever the last one was
   dragged to.
 - **The job signature carries the elapsed clock as SECONDS**, and that is why it is written out
@@ -254,18 +254,16 @@ row. None of it can say what a session was opened FOR.
   deliberate trade and the first thing to revisit if a stale note ever misleads somebody. Removing
   it from the card also took it out of the signature, which is what had made a card repaint every
   minute.
-- **The handoff seeds it, and that is what makes the feature worth having.** A note the reader types
-  is a note on the five sessions they thought about, and it is the other ninety that make a board
-  unreadable. `Work on this` builds one from `triage.json` through `noteFromTicket`, read off disk
-  at the spawn like `estimateFor` and never carried on the channel, which still takes keys and
-  nothing else. A **batch gets none**: `noteFromTicket` describes one ticket, and eight of them in a
-  three-line box say less than the tab title beside them.
-- **It dies with the session, and the seeded half comes back on its own.** A restart kills the
-  sessions, and the next handoff rebuilds the note from the analysis still on disk. What is
-  genuinely lost is a note typed by hand on a hand-opened shell, which is the accepted cost of not
-  inventing a second, durable key for one field. Chosen deliberately over keying on the working
-  directory. The exception is an agent session: it is reopened on its conversation at the next
-  launch, and its note comes back with it (see "Restoring agent sessions").
+- **A rule seeds it with its prompt; the ticket handoffs no longer seed one.** A note the reader
+  types is a note on the five sessions they thought about, and it is the other ninety that make a
+  board unreadable. `Work on this` used to build one from the sprint analysis (`noteFromTicket`),
+  and that went with the analysis after 14.0.0: the ticket's key and summary are in the tab title,
+  and nothing else on disk says what the ticket is about.
+- **It dies with the session.** A restart kills the sessions; what is lost is a note typed by hand
+  on a hand-opened shell, which is the accepted cost of not inventing a second, durable key for one
+  field. Chosen deliberately over keying on the working directory. The exception is an agent
+  session: it is reopened on its conversation at the next launch, and its note comes back with it
+  (see "Restoring agent sessions").
 - **Clearing a note IS deleting it.** `trimNote` answers `null` for anything blank, so there is no
   second channel and no stored empty string: two ways to say "no note" would be two states to keep
   in step.
@@ -861,8 +859,8 @@ row. None of it can say what a session was opened FOR.
 
 ### Reviewing a pull request
 
-Added on 2026-09-18. The Triage tab's gesture applied to pull requests, with one difference of
-nature that shapes everything: the triage writes a local file, this writes on GitHub, under the
+Added on 2026-09-18. The sprint analysis's gesture applied to pull requests, with one difference of
+nature that shapes everything: the analysis wrote a local file, this writes on GitHub, under the
 user's own identity, on a colleague's work.
 
 - **This is the first write to GitHub in the app, and it goes through one door.** Every other `gh`
@@ -971,8 +969,7 @@ user's own identity, on a colleague's work.
   340px of "not reviewed yet" for most rows, so it was more column than the tab needed. The review
   is still read here, never lost: `Read the review` in the row's menu opens the column, its `Close`
   puts it away, and it closes by itself when the pull request leaves the list or its review is
-  removed. The Triage tab keeps its select-on-click, because there every row has an analysis to
-  read.
+  removed.
 - **The row's menu carries every review gesture**, which the column used to hold: `Review` (also
   the row's play icon, the same call), `Read the review`, `Open as a workspace`, then `Approve`,
   `Request changes` and `Comment` only on a postable review, `Retract on GitHub` only once posted,
@@ -1151,7 +1148,7 @@ together. `shared/board-groups.ts` holds every rule; the board draws and gesture
   its terminal id (`session:`), valid for one run and dropped by the settings store at launch. A
   shell has nothing that outlives it, and it does not come back anyway.
 - **A card is in one frame at most**, held by `moveToGroup` and by `sanitizeBoardGroups`, which keeps
-  a key in the first group naming it. Job cards (triage, review) never join: no durable key, and they
+  a key in the first group naming it. Job cards (the review) never join: no durable key, and they
   leave when their run ends.
 - **The frame lays its cards out, two by two.** Free positions inside a frame were refused: cards
   would hang over its edge and the frame would chase them. A grouped card is a child of its frame
@@ -1250,7 +1247,9 @@ dev server belongs to its project row, while an agent carries a conversation tha
 - **Restored before the window exists**, so the bootstrap carries the sessions and the renderer
   opens no default shell over them. Title, `renamed`, note, folder, and for a handoff or a rule its
   project and reserved action id (so `reconcile` leaves it alone) come back; a project that has left
-  the configuration turns the tab into a free agent tab. The `SessionAgent` is the first spawn's.
+  the configuration turns the tab into a free agent tab and drops its action id. A tab opened free
+  under a reserved id (`Take charge`) keeps that id, so a second click after the relaunch still
+  brings it forward. The `SessionAgent` is the first spawn's.
   Nothing runs by itself: `--resume` reloads the history and waits. **One exception**: a
   conversation that has an open decision card waiting for an answer is reopened with one message
   telling it to wait for that card again (`resumePrompt`), because its waiting process died with
@@ -1269,8 +1268,9 @@ dev server belongs to its project row, while an agent carries a conversation tha
   beside the update button: the count as its label, one `title: reason` line per tab in its tooltip,
   gone when clicked. They used to reach `console.warn` in the main process only, which an installed
   build never shows: a tab simply did not return, and nothing said why.
-- **An agent its profile cannot name is recorded anyway, marked `unresumable`.** The three spawns
-  meant to come back (`Ctrl+N`, `Work on this`, a rule) set it when `prepareConversation` answers null;
+- **An agent its profile cannot name is recorded anyway, marked `unresumable`.** The four spawns
+  meant to come back (`Ctrl+N`, `Work on this`, `Take charge`, a rule) set it when
+  `prepareConversation` answers null;
   the feedback pass and `/schedule` never do, being excluded on purpose. Without the marker such a
   tab left no trace in `agent-sessions.json`, so the notice above could not have named it, and that
   was the case of a Codex profile before local app-server preparation was added.
@@ -1404,7 +1404,7 @@ agent broker removed.
 - **`VaultChanged` is routed to the dashboard, never broadcast.** The settings window has no business
   receiving a payload about secrets even when it carries none.
 - **Every saved on-demand tab is loaded explicitly during bootstrap.** `StripTabs.adopt` restores a
-  tab without firing `onChange`, so `Rules`, `Vault` and `Triage` all take the same read path
+  tab without firing `onChange`, so `Rules` and `Vault` take the same read path
   during startup as they do after a click. Otherwise their empty hosts stay empty until the user
   visits another tab and comes back. Rules also paints its loading state before crossing IPC.
 
@@ -1626,11 +1626,12 @@ out, `editor-process.ts` what both share), `renderer/ui/explorer-panel.ts` the t
   credentials and the project keys, which are what fails in practice.
 - Nothing is queried until site, email and token are all three filled in: an unconfigured install makes
   no request at all.
-- **Story points are still not displayed in this tab**, and the reason is unchanged: their field
-  (`customfield_xxxxx`) varies from site to site, so a column would cost a discovery call per refresh
-  for a number the list does not read. The Triage handoff does now **write** them, through
-  `pickStoryPointField` and one lookup per handoff rather than per poll. If a column is ever wanted here,
-  that function is what to reuse, and the cadence is the question to answer first.
+- **Story points are neither displayed in this tab nor written**: their field (`customfield_xxxxx`)
+  varies from site to site, so a column would cost a discovery call per refresh for a number the list
+  does not read. The handoff wrote the sprint analysis's estimate through a discovered field
+  (`pickStoryPointField`: number-typed fields only, the team-managed built-in preferred) until the
+  analysis was removed after 14.0.0; git history holds it if a column is ever wanted, and the cadence
+  is the question to answer first.
 - **Transitions are read when the menu opens**, never cached: a workflow decides which moves are legal
   from the current status, so a remembered list would offer moves Jira would then refuse. One request
   per right-click is the right price for never lying.
@@ -1702,26 +1703,49 @@ out, `editor-process.ts` what both share), `renderer/ui/explorer-panel.ts` the t
   And a flat "Create a branch in X" list in the first menu would push the transitions off screen by
   ten projects. The last used project is at the top and says so; it is **session-local**, like a
   shortcut and not like a setting.
-- **"Work on this..." here IS the Triage handoff, not a second one.** It calls `openWorkProjectMenu`,
-  so the same `TriageWork` channel, the same `handoffAsk` skill, the same `workActionId` (one ticket
-  is one tab, whichever tab it was started from) and the same Jira writes after the focus. It sits at
-  the top of the menu, above the assignment and the branch it already does. On a local ticket it is
-  **greyed, not hidden**: the skill reads Jira, which does not know `LOC-n`. An untriaged ticket gets
-  the built-in prompt without the sentence pointing at `triage.json`, which would say nothing about it.
-- **"Work on this in plan mode..." and "Analyse this ticket" follow it** (Julio's request,
-  2026-11-04), built by `agentItems` in both menus so a local ticket carries the same three lines,
-  greyed. Plan mode is the Triage tab's `'plan'` handoff, greyed when `agentProfile.planArgs` is empty
-  because `TriageWork` would refuse it after the project is picked. "Run autonomously" is deliberately
-  absent: its guardrails (`canRunUnattended`) are evaluated where the Triage tab draws the button, and
-  the main process does not re-check them.
+- **"Work on this..." is the ticket handoff** (see "Handing a ticket to Claude Code" below). It
+  calls `openWorkProjectMenu`, so the `TriageWork` channel, the `handoffAsk` skill, `workActionId`
+  (one ticket is one tab) and the Jira writes after the focus. It sits at the top of the menu, above
+  the assignment and the branch it already does. On a local ticket it is **greyed, not hidden**: the
+  skill reads Jira, which does not know `LOC-n`.
+- **"Work on this in plan mode..." and "Take charge" follow it**, built by `agentItems` in both menus
+  so a local ticket carries the same three lines, greyed. Plan mode is the `'plan'` handoff, greyed
+  when `agentProfile.planArgs` is empty because `TriageWork` would refuse it after the project is
+  picked.
+- **"Take charge" hands the ticket to an agent that decides on its own what to do with it.** It
+  replaced `Analyse this ticket` after 14.0.0, when the sprint analysis went. The rules, each on
+  purpose:
+  - **No project is asked for.** The session starts in the workspace root (`resolveWorkspaceRoot`
+    on `runFolder(projectsRoot)`, like the Agent button) and the agent finds the repository itself:
+    deciding which one is part of what it is handed. The tab is therefore a **free agent tab**
+    (`openAgent`), not a project's, so no settings save can close it (`isUnreachable` returns
+    `false` for a tab with no project).
+  - **One tab per ticket.** `openAgent` takes an optional reserved `actionId`, `takeChargeActionId`
+    (`git:take-charge:<KEY>`, its own prefix and never `workActionId`'s): a running tab under the
+    same id is handed back instead of a second agent being started, and the handler asks
+    `runningFreeAgent` **before** preparing a conversation, which for Codex starts a thread nobody
+    would use. The restart store keeps that id on a free tab (`restoreAgent`), so the rule holds
+    after a relaunch; a handoff tab whose project has left still loses its id, as before.
+  - **The prompt is `/<skill> <KEY>`** when `handoffTakeCharge` names one, otherwise a built-in
+    sentence: read the ticket, find its repository, do it if it is ready and unambiguous, otherwise
+    list the questions that block it (`takeChargePrompt`). The renderer sends the key only; the main
+    process checks it against `ISSUE_KEY_PATTERN` and builds the command (`buildTakeChargeCommand`,
+    quoted by `quotePrompt` like a rule's prompt). Restorable like every agent tab: the
+    conversation id comes from the profile's `sessionArgs`, and the tab title, `KEY: summary`
+    (`takeChargeTabTitle`, the summary from the last Jira poll), is the session's name.
+  - **No Jira write follows**, unlike `Work on this`: the agent may conclude the ticket is not
+    ready, and a ticket moved to in progress on the way to that answer would say the opposite on
+    the board. Whatever the skill does in Jira is the skill's business.
+  - **Greyed on a local ticket and on a done one** (`takeChargeItem`, pure and tested), the reason as
+    hint: the skill reads Jira, and a finished ticket has nothing left to take on.
 - **A handed-over ticket's tab reads `project - KEY: summary`** (Julio's request, 2026-11-25), built
-  by `workTabTitle`; a batch reads `project - N tickets`. The summary is read in the main process,
-  from the last Jira poll then from `triage.json`, so `TriageWork` still carries keys only; a ticket
-  found in neither keeps `project - KEY`. The title is also the session's name (`--name`, the Codex
-  thread), through `safeSessionName`, the summary being a colleague's text. `.terminal__tab-label`
-  is capped at `56ch` with an ellipsis for it, and every tab's tooltip now starts with its full title.
-  The Jira fields the session fills in (story points, parent, labels) are the configured skill's
-  business, not this app's: the conventions are a team's, and the app only names the skill.
+  by `workTabTitle`; a batch reads `project - N tickets`. The summary is read in the main process
+  from the last Jira poll, so `TriageWork` still carries keys only; a ticket not found there keeps
+  `project - KEY`. The title is also the session's name (`--name`, the Codex thread), through
+  `safeSessionName`, the summary being a colleague's text. `.terminal__tab-label` is capped at
+  `56ch` with an ellipsis for it, and every tab's tooltip now starts with its full title. The Jira
+  fields the session fills in (story points, parent, labels) are the configured skill's business,
+  not this app's: the conventions are a team's, and the app only names the skill.
 - **The three copies (ID, title, `ID - Title`) close both menus**, above Delete in a local one, with
   the copied text as the hint. Their wording and texts live in `ticket-menu.ts`, apart from
   `jira-board.ts` because of the NUL character in `ASSIGNEE_NONE`, which the editing tools refuse.
@@ -2292,366 +2316,51 @@ The bullets that follow are the reasons and the traps, the new ones first.
   did not run is done. It is also why the tab is brought forward at all: the helper is the only thing
   that will say git refused, and silence after clicking `Remove` reads as success.
 
-## Triage tab
+## Triage tab: removed after 14.0.0
 
-> **The tab itself was replaced by the Decisions tab in 14.0.0.** What follows describes the
-> analysis service and `triage-panel.ts`, which no tab mounts any more; the Tickets tab still runs a
-> single-ticket analysis through the same service.
+The sprint analysis was a headless agent run that read every ticket of a sprint and sorted them by
+whether an agent could take them on, with its panel, its stored verdicts (`triage.json`), a
+single-ticket run from the Tickets tab (`Analyse this ticket`) and an unattended handoff (`Run N
+autonomously`, `TriageHandoff` `'auto'`, the `ticket-auto` skill). All of it was removed in the
+release after 14.0.0, for two reasons:
 
-- **A headless Claude Code run, not a terminal tab.** This is the one deliberate exception to "every
-  row action ends up in a terminal tab", and the dividing line is the same one the Git tab draws
-  between a quick write and a commit: a tab is the right home for a command whose **output** is the
-  point, whereas here the output is a payload the tab has to parse and group. It therefore sits with
-  the services that call `gh` and Jira from the main process. What the rule protects, that no work
-  happens where the app can neither show nor stop it, still holds: the run shows as a state on the
-  sprint row and the process is killed on timeout.
-- **The prompt goes in on stdin, never as an argument.** Twenty tickets with their descriptions is
-  tens of kilobytes, past what a Windows command line accepts, and the failure mode would be a
-  truncated prompt rather than an error.
-- **The run may read, and only read** (`--allowedTools Read Grep Glob`, `cwd` on `projectsRoot`).
-  Reading the code is the difference between "this needs the backend" and a guess from the title;
-  an analysis is not a change, so nothing may write or execute.
-- **No `--bare`.** That mode requires `ANTHROPIC_API_KEY`, while a normal install is signed in
-  through OAuth: the run would fail on authentication for a reason foreign to the tab. Verified.
-- **`stream-json`, not `json`.** The plain envelope arrives once, at the end, so a run of several
-  minutes would have nothing to show while it worked. The streamed form emits every tool call as it
-  happens, which is what the progress line is made of. It needs `--verbose` in print mode, and it is
-  line-delimited: the output is split on newlines with the remainder carried over, because a pipe
-  cuts wherever its buffer ended and an event routinely arrives in two pieces. Parsing per chunk
-  would drop exactly those, silently, and the run would look frozen while it was working.
-- **The closing `result` event's `is_error` is checked, not just the exit code.** A refusal or an API
-  failure arrives with a successful exit and an error inside the JSON; trusting the code alone would
-  show an empty triage as a successful one. A clean exit with no `result` event at all is reported as
-  a failure rather than as an empty answer.
-- **Sprints come from the Agile API, never from an issue's sprint field.** That field is a
-  `customfield_xxxxx` whose number differs per site, which is exactly why story points are not shown
-  in the Jira tab either. `/rest/agile/1.0/board/{id}/sprint` answers the same question by name. A
-  Kanban board has no sprints and answers 400: that is skipped in silence, not reported.
-- **A failed run keeps the previous verdicts and only carries the new error.** The stored result is
-  the whole point of the tab, and an analysis costs a minute: wiping a usable answer because of a
-  network blip would punish the reader for the weather. The error line sits above the old list,
-  saying the list is the old one.
-- **The result lives in `triage.json`, not in `settings.json`.** It is a result and not a
-  preference, it is rewritten by a long-running job, and a settings save must never be able to drop
-  it. Keyed by sprint id, which survives a rename.
-- **A ticket the model forgot is added back as `unclear`, never dropped.** A ticket silently missing
-  from a triage reads exactly like a sprint that does not contain it, which is the one failure
-  nobody would notice. Same reasoning for an unknown verdict: it falls back to `unclear`, the honest
-  statement being "this was not classified".
-- **`readResult` normalises through the same functions a fresh answer goes through, and the cast is
-  gone.** The verdict read off disk was `entry['verdict'] as TriageVerdict` with nothing but a
-  `typeof` behind it, so the file could put any string into an exhaustive lookup and render
-  `undefined` under a heading nobody computed. Disk and model answer are the same untrusted string,
-  and validating them differently is how one of the two starts lying, which is the rule
-  `nearestStoryPoints` had already recorded one line below. `readResult` is exported and tested for
-  that reason, and it is the **only door** a stale shape comes through: `carried`, in an incremental
-  run, reads a store nothing else fills.
-- **A stored `"backend"` migrates itself, and writing a mapping for it would be the mistake.** After
-  the split it is a verdict nobody defines, so it lands on `unclear` by the rule above, and its
-  `reason` survives untouched, which is where the information actually was. `ready` plus a backend
-  domain would claim a judgement no run ever made, and would drop those rows straight into the batch
-  button; `blocked` would be right for the half of the population that was a blocker and invented for
-  the half that was server work, and nothing on disk tells the two apart. The accepted cost is that
-  those rows sit under `Unclear` until the sprint is analysed again, which is this tab's remedy for
-  everything.
-- **A row with no verdict is no longer dropped.** Only a missing `key` still removes it, a row with
-  no key being one that cannot be worked, dismissed or refreshed. The verdict half of that guard was
-  the same silent deletion the paragraph above forbids.
-- **A finished ticket is never analysed, and never stays on screen.** Two halves of one rule, and
-  both were missing. The selection skipped `done` nowhere, on the written grounds that "the sprint
-  search already excludes it", and that was simply false: `readSprintIssues` calls the Agile API's
-  `/sprint/{id}/issue`, which takes no status filter and hands back a sprint entire. Every run was
-  paying a model to decide what could be started on tickets that were already closed. And a ticket
-  finished **after** its analysis kept its row for good, since the live refresh updated its status
-  and nothing else, so a `Ready` verdict sat in the counts and inside the batch button long after
-  the work had shipped. Now `selectIssues` skips `done` with a count of its own, and
-  `applyLiveToTickets` removes a row the refresh finds finished.
-- **Removing beats greying out, and it is the only live change that removes.** The tab answers "what
-  can I start"; a closed ticket has no answer left to give, so a row kept with a fresh status would
-  still be counted, still be in `readyKeys` and still be inside an unattended batch. The verdict rule
-  survives untouched, because nothing is rewritten: the row leaves. A reopened ticket comes back
-  through the next analysis, the sprint search returning it and no stored verdict covering it any
-  more.
-- **Only an explicit `done` drops a row, never a key the search failed to return.** Absence is not a
-  stage: a capped query, a permissions blip or a ticket moved out of the project all look the same
-  from here, and the existing rule already says a missing key keeps what it had rather than being
-  blanked. Deleting on absence would throw away a paid verdict for a network hiccup.
-- **`applyLiveToTickets` is pure and exported, like `selectIssues`.** The store cannot be imported
-  into a test without Electron behind it, and this is the second place where a mistake is silent: a
-  row wrongly kept is a finished ticket in the batch button, a row wrongly dropped is an analysis
-  gone. It returns `null` for "nothing moved" rather than an equal array, which is what stops the
-  refresh rewriting `triage.json` every time the tab is shown.
-- ⚠️ **A ticket past `LIVE_REFRESH_KEY_CAP` is never refreshed, so it is never dropped either.** The
-  same staleness the status column has always had, except the consequence grew: it used to be one
-  word out of date, it is now a row that outstays its usefulness.
-- **A ticket already in progress is never analysed.** The tab answers "what can I start", and a
-  ticket somebody is on has had that question answered by the fact of being started: paying a model
-  to classify it buys a verdict nobody will act on, and it pushes what matters down a list capped by
-  what a strip can show. Read from `statusCategory` and never from the status name, the same rule
-  that makes `presentStage` what it is: "In review" and "Développement" are one stage under two
-  words, and a filter matching the string "in progress" finds neither. `done` is deliberately **not**
-  filtered here: the sprint search already excludes it, and a second authority on the same exclusion
-  is how the two would drift.
-- **A run reads the whole sprint, minus what is in progress. There is no scope.** An `All` / `Mine`
-  pair of sub-tabs sat at the top of the sprint column until 5.8.1, matched on the token account's
-  `accountId`, and it was **removed on request**: it did not behave as expected in use. The epitaph
-  matters more than the feature, because the removal is not a verdict on the idea:
-  - **No defect was found in the code**, and it was looked for. The scope was stored, repainted and
-    travelled with the click; `assignee` was requested from the Agile API and `accountId` compared,
-    never a display name or an email, which Jira Cloud hides behind a privacy setting.
-  - **The likeliest explanation is not a bug at all**, and it is the one to check first if a scope is
-    ever wanted again: in-progress tickets are skipped **before** any other rule, so a sprint whose
-    tickets assigned to you are mostly started leaves `Mine` legitimately empty, which reads exactly
-    like a filter that matches nothing. Two subtractive rules stacked on the same list is the shape
-    that produced it, and any second rule added to `selectIssues` will have it too.
-  - What went with it: `TriageScope`, `TriageResult.scope`, `TriageSkips.notMine`, the `myAccountId`
-    read in the service, the scope parameter on the `TriageAnalyse` channel, and `.triage__scope`.
-    `selectIssues` keeps its shape, returning a selection **and** its counts, which is what a
-    narrowing rule needs: putting one back is a branch there rather than a change of contract.
-- **Two run buttons, and the second one only ever adds.** `Analyse the tickets not yet analysed`
-  (play + plus) sits to the LEFT of `Analyse`, so the full run keeps the end-of-row slot a cursor is
-  already trained on. It is the everyday gesture: the PO drops three tickets into a running sprint,
-  and re-reading the nine already classified costs minutes and tokens for verdicts nobody asked to
-  change. What it skips comes from `triage.json` and **never from a creation date**: "added today"
-  and "not yet analysed" only agree until a ticket created before a run is moved into the sprint
-  after it, and a date would silently miss exactly that one. The stored analysis is the only record
-  of what has actually been read.
-  - **It is not the `mine` scope coming back.** That one narrowed what the tab was about and left the
-    reader with a shorter list for an invisible reason. This one leaves the list a **superset** of
-    what it was: an incremental run adds rows, and its only subtraction is a ticket that has left the
-    sprint, which is a row about another sprint's ticket rather than an answer being deleted.
-  - **The epitaph's warning still applies and is answered by the counts.** Two subtractive rules
-    stacked on one list is what made `Mine` look broken, and `selectIssues` now has exactly that
-    shape. Hence `TriageSkips.alreadyAnalysed`, the order being fixed (in progress first, so a ticket
-    matching both is counted once and the two modes report the same `inProgress`), and the coverage
-    line stating `9 kept from an earlier run`.
-  - **A row that is now in progress is kept by a merge**, unlike by a full run which simply is not
-    given it. This mode adds verdicts and does not delete them, and the live-field refresh is already
-    what keeps such a row's status true.
-  - **The mode travels with the click**, like the sprint id, and is **not** stored with the result.
-    What a reader needs afterwards is what the run left out, and that is counted in `skipped` rather
-    than inferred from a mode. Anything unrecognised on the channel becomes `full`: re-reading a
-    ticket that already had a verdict costs minutes, while an unintended `new` would leave tickets
-    unclassified and look like a sprint that holds fewer than it does.
-  - **Both buttons are always drawn**, including on a sprint nobody has analysed, where they do the
-    same thing. A button appearing once a result existed would shift the other sideways between two
-    states of the same row, the reason every verdict keeps its sub-tab at zero.
-- **A verdict carries its own `analysedAt`, because a merged list has no single age.**
-  `TriageResult.analysedAt` is when the sprint was last **read**, which after an incremental run is
-  not when most of its rows were concluded; the bar's "Analysed just now" over ten week-old rows is
-  the lie the per-ticket stamp prevents. It is stamped in `parseTriage`, where a `TriagedTicket` is
-  built, so a field added to the type cannot arrive empty from its one construction site. Shown by
-  `describeTicketAge` in the overview and **only when it disagrees** with the bar: a line repeating
-  the age above the list teaches nothing. A row stored before 5.11.0 has no stamp and is left
-  undated rather than dated from the result, which is the exact claim the stamp exists to stop.
-- **What was skipped is counted, stored and shown.** `TriageResult` carries a `skipped` count and the
-  bar states it next to the age. This is the same rule that adds a forgotten ticket back as
-  `unclear`: a shortened list and a short sprint are the same picture, so "No ticket in this sprint"
-  over nine in-progress tickets is the tab lying about what it read. `describeCoverage` and
-  `describeEmptyResult` are pure and tested, being the only places the difference is ever stated.
-- **A stored analysis written before 5.8.1 carries a `scope` and a `notMine` count**, and they are
-  simply not read: `triage.json` is parsed key by key, so an unknown one is dropped. An old analysis
-  loses those two fields and keeps everything a reader acts on.
-- **A row can be removed from a result, and that is the one deletion needing no confirmation.**
-  Right-click on the ticket, plus a `Remove from the list` button in the overview: the expert gesture
-  does not have to be the discoverable one, but one of them has to be, the same pairing as the Git
-  tab's `...` button. It edits `triage.json` and touches nothing in Jira, and the next run on that
-  sprint brings the row back, which is exactly why no dialog stands in front of it, unlike a stash
-  `drop` or a discarded change. It is what a verdict cannot express, "this one is dealt with", and
-  the reason that is a gesture rather than a sixth verdict: a verdict is what a run concluded, and
-  only another run may replace one. The **empty result is kept** rather than deleted with its last
-  ticket: `analysedAt` is what says a sprint was looked at, and dropping the entry would make a
-  sprint you cleared look like one nobody ever ran.
-- **The summary and assignee shown are Jira's, never the model's.** It is asked to classify, not to
-  restate; letting it rewrite a summary would put text on screen that does not match the ticket.
-- **One analysis at a time**, and every `Analyse` button is disabled while it runs: they share a
-  single process and a single file.
-- **One ticket can be analysed alone, from the Tickets tab** (`analyseTicket`, channel
-  `TriageAnalyseTicket`, decided with Julio on 2026-11-04). The same run, prompt and model; the
-  ticket and its open sprint are read in one call to the Agile API's issue resource
-  (`readIssueForTriage`), which names the sprint where the platform API only has a site-specific
-  customfield. The rules that differ from a sprint run, each on purpose:
-  - **A ticket in progress is analysed.** The sprint rule above skips it because nobody asked; here
-    somebody asked by name. A done ticket is refused: its row would be dropped at the next refresh.
-  - **The verdict is merged, never a result rewritten** (`mergeTicketVerdict`): the row with the same
-    key is replaced where it stood, a new key goes last, and the sprint's `analysedAt`, `skipped` and
-    `error` are kept, because one ticket did not read the sprint. A sprint never read as a whole keeps
-    `analysedAt: ''`, and its bar says "Sprint not analysed as a whole" (`describeSprintAge`).
-  - **The stored result is read after the run, not before**, so a row dismissed meanwhile stays gone.
-  - **A failure touches neither `triage.json` nor the tab's `error`.** One ticket failing says nothing
-    about the sprint analysis on screen; the reason goes back to the Tickets tab's strip.
-  - **Every refusal is answered**, unlike a sprint run started while another runs: the click comes from
-    a tab that cannot see this one's state. That includes a sprint missing from `sprintList()`, refused
-    rather than stored, since the Triage tab would never display it.
-  - `running` holds the sprint id and `progress.key` the ticket, so that sprint's buttons grey out and
-    the job card reads `Ticket analysis`.
-- **`/browse/<KEY>` comes from `boardUrl`, shared with the Jira tab.** Two builders of the same URL
-  would drift, and that form is the only one Jira Cloud resolves for every project style.
-- **Four verdicts and a domain, where there used to be five verdicts.** `unclear` and `blocked` earn
-  their place for the original reason: a ticket whose description is too thin to act on is a
-  different problem from one nobody can move today, and merging them hides the one a single sentence
-  would fix. `backend` did not. It was two facts wearing one label, "the front-end cannot build this
-  because the endpoint does not exist" and "this work belongs to a server", and they pull in opposite
-  directions: the first stops being true the day somebody ships an endpoint, the second never stops
-  being true. A reader sorting on one of them was always sorting on the other by accident. The
-  blocker is now `blocked`, with the missing field named in `reason`; the side of the stack is
-  `TicketDomain`, on its own axis, and a specified server ticket is `ready` like any other. The
-  sub-tabs stay the verdicts, because they answer "what can I act on today" and a domain never has.
-- **The domain axis also stopped the tab saying "not for you".** `backend` was written when the
-  reader only worked on the front. Both sides are in scope now, so what the domain decides is not
-  whether the work is his but which workflow an unattended run would follow: a front-end ticket gets
-  a dev server and a team announcement, a backend one gets neither. That is also why `unknown` blocks
-  an unattended run rather than merely looking untidy.
-- **`domain` has an `unknown` member and it draws nothing.** The same answer `unclear` already is for
-  a verdict: "this was not classified" is a statement, not a hole. A member rather than `null`,
-  because every lookup here is an exhaustive `Record` and that exhaustiveness is what turned removing
-  a verdict into a compile error instead of a hunt; `null` would buy a conditional at every site and
-  give it up. The chip is simply absent, one reading "unknown" being a word read to learn nothing.
-- **The `100% agent` flag has two authors, and only one of them is stored.** The analysis answers
-  `autonomous` against criteria spelled out in the prompt; the app then re-judges it against
-  `canRunUnattended`, whose rules are ours. `claimsAutonomy` on disk is the **claim**, never the
-  conclusion: storing the conclusion would leave a `true` asserting a rule set that no longer exists
-  the moment a guardrail is tightened, with nothing on screen able to say so. Kept apart, a tightened
-  rule takes effect on the next paint rather than on the next analysis. The verdict rule is untouched
-  by this, the claim being what a paid run concluded and nothing editing it; what is derived is the
-  app's own veto.
-- **Four guardrails, and each one is a fact nobody has to interpret.** The verdict is `ready`, the
-  rule `readyKeys` already records, that a batch of parked tickets asks an agent to decide for you
-  and an unattended run is that batch with the human removed. The domain is known. The estimate is on
-  the scale and at or under `AUTONOMY_MAX_POINTS`, **`null` included as a refusal**, because "end to
-  end with nobody watching" plus "no idea how big" is a claim with nothing behind it. And the
-  description was not truncated.
-- **The truncation guardrail is the only one about our own prompt, and it is the cheapest.**
-  `trimDescription` cuts at `DESCRIPTION_LIMIT` and says so, and a consolidated story's tail is where
-  the acceptance criteria live. The model sees the marker and cannot know what is behind it, so this
-  is the one rule it could never apply to itself. `DESCRIPTION_TRUNCATED_MARK` lives in
-  `contracts.ts` and not beside the prompt: two copies is a guardrail that stops firing the day
-  somebody rewords the prompt, with no error anywhere.
-- **"The ticket has a resolvable repository" is not a guardrail, and it is the one that sounds like
-  one.** This tab asks which repository and never guesses, so there is no ticket-to-repository
-  mapping here to resolve against. The real precondition is "is any project configured", which the
-  handoff menu has always answered. In the pure function it would have forced an argument every
-  caller had to invent.
-- **`AUTONOMY_MAX_POINTS` is quoted verbatim in the prompt**, and a test reads it back out of the
-  built prompt. The model has to be judged by the rule it was given, or the app vetoes answers to a
-  question it never asked and the reader watches a flag disappear with nothing saying why. Prompt and
-  guardrail drifting apart is the one failure mode of the whole two-author design.
-- **`autonomyBlock` returns the reason, not a boolean**, and the row says it. Every guardrail is one
-  more silent way the flag vanishes; a chip reading `agent blocked` whose tooltip says "the analysis
-  said yes, its description was cut short" is the difference between a rule and a mystery. The order
-  of the rules is fixed and tested, being the order the reader is told about.
-- **`triage-autonomy.ts` is in `shared/`, like `pull-review.ts`.** The renderer paints the chip and
-  builds the batch today, and the unattended runner caps the same batch tomorrow: two answers to "may
-  this run with nobody watching" would drift, and the drift would be an agent started on a ticket the
-  tab had refused.
-- **`Analyse` is a play triangle, and deliberately not `.icon-button--row`.** A magnifier was tried
-  first and read as "search", which is what the button is not: it launches a job that takes minutes,
-  and play is the one glyph nobody has to be taught. The terminal icons of the pull request and Git
-  lists fade until their row is hovered, which is right for a secondary affordance beside a row
-  whose main gesture is elsewhere; this one is the tab's primary action, and a button nobody sees
-  until they hover the right row is a button nobody finds. Its two paths stay in `triage-panel.ts`
-  rather than moving to `icons.ts`, the rule that keeps the sync arrows in `git-panel.ts`.
-- **A run is watchable, not just "busy".** A pulsing 14px icon was the first attempt and it is far
-  too quiet for an operation of several minutes. The tab now streams the run: an indeterminate bar,
-  the line the model is currently on (`Reading schema.graphql`), the step count and the elapsed
-  time. That combination is what tells a slow run from a stuck one, which is the only question being
-  asked while you wait.
-- **The bar is indeterminate, and that is a decision.** Nothing here knows how long a run takes, so
-  a bar filling at an invented pace would be a promise the tab cannot keep, and the first slow sprint
-  would make every later one untrustworthy. No `aria-valuenow` either: inventing one would tell a
-  screen reader a percentage the sighted view is careful not to claim.
-- **The bar is striped, not a travelling segment.** The first version slid one 40%-wide chunk from
-  `left: -40%` to `left: 100%`, so the chunk sat entirely OUTSIDE the track at both ends of its
-  cycle, and `ease-in-out` made it linger there: the track read as empty for a good part of every
-  loop, which is exactly what a stopped run looks like. A repeating gradient fills it at every
-  instant. `background-size` is one full horizontal period of the stripes (12px across a 45 degree
-  gradient is 12 x sqrt(2) on the x axis) and the animation shifts by exactly that: any other value
-  leaves a visible jump once per loop. Under `prefers-reduced-motion` the stripes stay and simply
-  stop, since a flat fill reads as a finished bar and the elapsed clock beside it keeps counting.
-- **`min-width: 0` on the status line.** A flex item refuses to shrink below its content, so without
-  it the ellipsis never fires and a long file name pushes the elapsed clock out of the bar. Same
-  trap as `.workspace`, which has to be allowed to shrink for the same reason.
-- **The elapsed clock ticks in the renderer.** Progress is pushed on events, and those can be twenty
-  seconds apart while a file is read: without a timer of its own the line would freeze and look
-  exactly like a run that had died. It exists only while something runs.
-- **Pressing `Analyse` selects that sprint first.** Otherwise starting a run on a sprint you are not
-  looking at leaves the panel on another one, and the progress you asked for is on a screen you
-  cannot see.
-- **The running bar replaces the verdict counts, it does not sit beside them.** Those counts
-  describe the *previous* analysis; next to a live status they would read as the one being produced.
-- **One sub-tab per verdict, sharing `.subtab` with the Git and pull request tabs.** The list used
-  to stack all five behind headings, which meant scrolling past what you cannot act on to reach what
-  you can. The counts sit **on** the tabs for the reason they sit on `Mine` / `All`: a count you
-  have to switch view to read makes choosing a tab a guess, and it is also what makes the split
-  safe, since nothing is hidden silently. Sitting on `Backend` you can still see that four tickets
-  are ready. Empty verdicts keep their tab: "Ready 0" is an answer, and a tab that comes and goes
-  between two analyses moves the others under the cursor.
-- **Tab labels are short, the full sentence is the tooltip and the `aria-label`.** Five full labels
-  with their counts do not fit a strip's bar, and a tab row that scrolls sideways is a row whose
-  last tab nobody finds. The accessible name keeps the sentence, since a screen reader gets no
-  tooltip and "Backend" alone does not say those tickets are the ones the API cannot serve.
-- **A third column: the overview of the selected ticket.** Same grammar as the Git tab, and it grew
-  a third column for the same reason: the last one holds prose that cannot be read in the width a
-  list leaves over. It carries the verdict spelled out in full, why it landed there, the question,
-  what answering it triggers, and the ticket's own text. Without it, checking a verdict means
-  opening Jira in a browser, which is the trip this tab exists to save. **No splitter**, unlike Git:
-  a diff wants whatever width you can give it, a paragraph wants a readable measure, and the app's
-  own notes warn against generalising its resizers into one more.
-- **Clicking a ticket row SELECTS it; the browser is a button in the overview.** The opposite of the
-  pull request tab, deliberately. Faced with a list of PRs the reflex is to go read the PR, because
-  nothing local can show it; here the reason for the verdict is already on this machine, so reading
-  it is the everyday gesture and Jira is the deliberate one.
-- **The overview shows the text the model was given, not the full description.** It is trimmed once
-  and used for both the prompt and the stored ticket. A column showing a whole description beside a
-  verdict drawn from an extract would invite blaming the verdict for something the model never read.
-- **The estimate sits with the status and the assignee, not in a block of its own.** It is a fact about
-  the ticket in the same way those two are, and it has to be on screen **before** the button rather than
-  only in its tooltip: `Work on this` writes that number to Jira. "no estimate" is stated rather than
-  left blank, an absent line being indistinguishable from a tab that forgot to show one.
-- **`next` is asked of the model alongside the question.** "Who does what once this is answered" is
-  the half that makes a decision worth taking now rather than postponing, and it is what turns a
-  list of questions into a list of moves.
-- **The verdict selection is session-local, and reset when the sprint changes.** Unlike `pullScope`,
-  reopening the app on `Blocked` because that is where you left it would answer a question nobody
-  asked this morning; and a verdict worth reading on one sprint says nothing about the next. With
-  nothing chosen it opens on the first verdict that holds tickets (`firstFilledVerdict`, pure and
-  tested), so a finished analysis never lands on an empty tab.
-- **The active marker is filled, every other glyph in the app is stroked.** That is what tells a
-  state from an action at a glance. It is a `span[role="img"]` carrying its own `aria-label`:
-  `createIcon` marks the drawing `aria-hidden`, which is correct inside a named button and leaves a
-  bare icon mute, so the wrapper has to be the named thing.
-- **`.icon-button:hover` is guarded by `:not(:disabled)`**, like `.button` already was. Chromium
-  matches `:hover` on a disabled control, so without it a button that cannot be pressed still lights
-  up under the cursor and invites the click it is about to swallow.
+- **The tab had already gone.** The Decisions tab took its place in 14.0.0, and what was left (the
+  service, the unmounted panel, the Tickets tab's single-ticket run and the job card it showed) was
+  code nothing on screen needed.
+- **Its owner no longer used the analysis.** A verdict on every ticket of a sprint was a list to read
+  before acting; handing one ticket to an agent that reads it and decides is the gesture that
+  replaced it (`Take charge`, in the Tickets tab, see "Jira tab").
 
-### Handing a ticket to Claude Code
+What went with it, so nobody looks for it: the analysis service and its parse, prompt, selection,
+merge and store; `triage-panel.ts`, `triage-labels.ts` and `shared/triage-autonomy.ts`; the
+`Triage*` analysis channels, preload methods and contract types; the `triage` job card kind; the
+`Sprint triage` model (`agentAnalysisModel`, dropped from settings and from the team configuration
+file, where an old `analysis` model is ignored on import); the `handoffAuto` setting, replaced by
+`handoffTakeCharge` and **not** carried over, its value naming a skill for a run that no longer
+exists; the note `Work on this` seeded from a stored verdict (`noteFromTicket`) and the estimate it
+wrote as story points (`estimateFor`, with `pickStoryPointField` and the field lookup behind it).
+`triage.json` is no longer read, and is left on disk untouched. The settings migration that reopens
+a stored `activeStrip: 'triage'` on the Decisions tab, at the old `triageHeight`, stays: settings
+files written before 14.0.0 still carry both. The `TriageWork` and `TriageStartInJira` channels,
+`TriageHandoff` and `TRIAGE_WORK_ACTION_ID` keep their names, which outlive the tab they were
+minted for: renaming them buys nothing, and the action id is stored by the restart records. The
+`.triage__*` classes the Pull requests tab's review reuses stay too, for the same reason. The rest
+is in git history.
 
-- **Two handoffs, and the only difference is which skill is named.** `ask` builds `/ticket <KEY>`,
-  the session that stops whenever the work needs a decision; `auto` builds `/ticket-auto <KEY>`,
-  which runs to an open pull request without stopping. `TriageHandoff` travels **on the channel**
-  rather than being re-derived in the main process from the stored verdict: the guardrails are
-  evaluated where the button is drawn, and a second evaluation behind the click would be free to
-  disagree with the label the reader just pressed. Anything that is not literally `auto` is read as
-  `ask`, the unattended run being opted into by an exact word and never by a value that merely failed
-  to be something else.
-- **The app names the unattended run, it does not perform it.** It cannot: there is no `gh pr create`
-  anywhere in this codebase, `gh-write.ts` being the single door to GitHub and holding none, and Mail
-  and Teams were measured and dropped in V3 for reasons recorded in their own section. The last two
-  steps of the workflow therefore belong to a session that carries the skills and the M365 connector.
-  ⚠️ **The cost is real and is stated here rather than discovered**: the rest of this app is
-  agent-agnostic by design, and the unattended run is not. A profile without those loses the pull
-  request and the announcement in silence.
+## Handing a ticket to Claude Code
+
+- **Two handoffs, and the skill is the same.** `ask` builds `/ticket <KEY>`, the session that stops
+  whenever the work needs a decision; `plan` is the same session started in the agent's plan mode.
+  `TriageHandoff` travels **on the channel**, and anything that is not literally `plan` is read as
+  `ask`.
 - **One `workActionId` for both handoffs, so the same ticket cannot run twice.** The id is keyed on
-  the tickets, and two clicks on the same ticket land in the session already working it: that rule
-  matters more with an unattended run, not less, a second agent on the same worktree being the one
-  outcome worse than being blocked.
+  the tickets, and two clicks on the same ticket land in the session already working it: a second
+  agent on the same worktree is the one outcome worse than being blocked.
 - **The handoff passes the key and the repository name, nothing else.** `TriageWork` takes issue keys,
   filters them through `ISSUE_KEY_PATTERN` and builds `/ticket <KEY> in the <repo> repository`. The
-  verdict, the reason and the question stay in `triage.json`, where the session that picks the ticket
-  up reads them itself: a copy pushed through a shell argument would be both fragile to quote and
-  stale from the moment it was made, and the whole point of storing the analysis on disk is that any
-  session can go and get it. The repository name is the exception, and it is there because the session
-  no longer starts inside the repository (see below); it goes through `safeRepoName`, which strips
+  session reads the ticket itself: a copy pushed through a shell argument would be both fragile to
+  quote and stale from the moment it was made. The repository name is there because the session no
+  longer starts inside the repository (see below); it goes through `safeRepoName`, which strips
   anything a shell could read as syntax, since the value lands inside a double-quoted argument where
   bash expands `$` and backticks.
 - **The session starts in the workspace, not in the repository, and that is the whole point.** Claude
@@ -2675,57 +2384,15 @@ The bullets that follow are the reasons and the traps, the new ones first.
   tab exists for. The flag has **no `--allow-` prefix**, and a wrong spelling is not harmless: `claude`
   rejects an unknown option, so the tab would open, print a usage error and sit at a shell prompt,
   which reads exactly like a session that started and did nothing. Pinned by test for that reason.
-- **The chips reuse `.tag`'s drawing and none of the project-tag plumbing.** The pill, the 7px dot
-  and `--tag-colour` are this app's one way of saying "a word describing this row", and a second
-  idiom would be one more to learn. What must **not** travel is `tagColorOf` and
-  `AppSettings.tagColors`: those colours are assigned by the user per workspace, while a domain's has
-  to be the same on every machine, and the two vocabularies share the literal word `backend`, so a
-  user recolouring their project tag would repaint verdicts they never configured. The domain
-  modifiers therefore reach the palette **tokens**, never the `tag--<colour>` classes, which is the
-  weaker coupling and the one that survives a palette rename. `buildTicketChips` stays in
-  `triage-panel.ts` for the reason the `Analyse` triangle does: one consumer.
-- **The `100% agent` chip is painted in the `Ready` colour, and that is an argument rather than a
-  choice.** The first guardrail is that the verdict is `ready`, so the chip can only ever appear on a
-  row already in that group: sharing the colour says what it is, ready and more so, instead of
-  opening a seventh vocabulary.
-- **The chips sit before the summary, and the summary is what gives way.** The rule the dots on the
-  other tabs already record: coloured marks starting on one edge are what makes a column of them
-  scannable, and the cost, tagged and untagged rows no longer starting their text on the same pixel,
-  is the same accepted cost with the same refusal to reserve a gutter. They also need
-  `align-self: center`: both heads are `align-items: baseline` so the key and the summary share a
-  line of text, and a `.tag` is an `inline-flex` whose first child is an empty dot, so a
-  baseline-aligned chip hangs low. Centring the strip fixes it without moving what the baseline was
-  for.
-- **A chip carries its word as text, so it is not an icon-only span.** `role="img"` belongs to the
-  sprint marker and the tag dots, where a `title` on a span with no text is announced by nothing;
-  here it would replace readable text with a label. A future dot-only domain marker on a dense row
-  *would* need it, and nothing else in the file would say so.
-- **Two batch buttons, and the second one is not the primary.** The unattended set is a **subset** of
-  the ready set, so the bar shows two counts that overlap and both tooltips say so, or the reader
-  adds them. `Run N autonomously` takes the slot to the **left**, the rule the two `Analyse` buttons
-  already set: the end-of-row slot belongs to the cursor trained on it. Plain `.button` beside the
-  primary, for the reason `Commit and push` is: the heavier consequence does not inherit the muscle
-  memory of the lighter one. The `margin-left: auto` moved onto `.triage__work-group` because either
-  button can be absent, and on a button a sprint with no unattended ticket would push the other one
-  against the tabs.
-- **`countVerdicts` keeps a hand-built record literal.** Rebuilding it from `TRIAGE_VERDICTS` needs a
-  cast, and a cast is exactly what stops the compiler from finding every site the day a verdict is
-  added or removed, which is the only reason removing one was a morning's work.
-- **Two buttons, two different promises.** `Work on this` in the overview starts the ticket you are
-  reading, whatever its verdict; `Work N ready` beside the counts starts the `ready` group. Only the
-  batch is limited to `ready` (`readyKeys`, pure and tested): a ticket parked on a question is one
-  whose answer decides what gets built, so a batch of those would be asking an agent to choose for
-  you. Refusing the single-ticket button on a non-`ready` verdict would be the opposite mistake, the
-  tab overruling its reader on the strength of a language model reading a Jira description, which
-  has no way of knowing the decision was taken in a corridor this morning.
-- **Both ends cap at `WORK_BATCH_LIMIT`.** The main process caps because it must, the renderer caps
-  so the label says the true number: a button offering `Work 12 ready` while four are silently
-  dropped is worse than one saying `Work 8 ready`, and the tooltip says it is a first slice.
+- **The main process caps a batch at `WORK_BATCH_LIMIT`.** The menus send one ticket; the cap is what
+  the channel holds to whatever calls it, a session working twenty tickets in a row being one nobody
+  supervises.
 - **The repository is asked for, never guessed.** Same second-menu-at-the-cursor gesture as the Jira
-  tab's `dev <TICKET>`, sharing `lastBranchProject` through `projectsByLastBranch()`: both gestures
+  tab's branch creation, sharing `lastBranchProject` through `projectsByLastBranch()`: both gestures
   ask the same question about the same ticket, and two separate memories would each be wrong half
-  the time. Jira never says which of the four repositories an issue touches, and a guess would put a
-  worktree in the wrong clone.
+  the time. Jira never says which of the repositories an issue touches, and a guess would put a
+  worktree in the wrong clone. `Take charge` is the one handoff that does not ask: there, finding the
+  repository is part of what the agent is handed.
 - **It runs on the default profile, where the branch button needs interactive bash.** `dev` is a
   shell alias, which only exists once `~/.bashrc` has been read; `claude.exe` is a real executable on
   `PATH`, so `resolveDefaultProfile` is enough and the tab starts in whatever shell the user actually
@@ -2733,73 +2400,55 @@ The bullets that follow are the reasons and the traps, the new ones first.
 - ⚠️ **Git Bash turns a leading slash command into a Windows path, so each agent spawn excludes
   it.** MSYS converts an argument that looks like a POSIX path when bash starts a native program:
   `claude "/ticket PROJ-123 ..."` reached the agent as `C:/Program Files/Git/ticket PROJ-123 ...`,
-  a sentence the model had to guess at, not a command. The four spawns whose prompt starts with a
-  slash command (`Work on this`, a rule's `skill`, the feedback pass, `/schedule`) pass
+  a sentence the model had to guess at, not a command. The spawns whose prompt starts with a slash
+  command (`Work on this`, `Take charge`, a rule's `skill`, the feedback pass, `/schedule`) pass
   `slashCommandEnvironment`, which sets `MSYS2_ARG_CONV_EXCL` to that one prefix through the spawn's
   own `env` and extends a list already set. Not `MSYS_NO_PATHCONV`: the agent inherits the
   environment, and turning every conversion off would break the `/c/...` paths its own commands hand
   to native programs. Pinned by a real-pty test through Git Bash, which also shows the conversion
   happening without it.
-- **The batch button is pushed to the far end with `margin-left: auto`.** Not an `order` value: the
-  sub-tabs are what the bar is for, and a control that launches a run of agents has no business
-  sitting against `Ready` where a mis-aimed click would land on it.
-- **The handoff also records itself on the board: sprint, assignee, estimate, in progress.** Four
-  writes, in that order, and the order is not cosmetic: a transition can sit behind a screen that
-  requires an assignee, and a ticket left "In progress" while unassigned and outside the sprint is
-  precisely the state a standup argues about, so the changes that describe the work come before the one
-  that announces it. They live in `jira/jira-start.ts`, each step independent, every failure collected
-  rather than thrown.
+- **The handoff also records itself on the board: sprint, assignee, in progress.** Three writes, in
+  that order, and the order is not cosmetic: a transition can sit behind a screen that requires an
+  assignee, and a ticket left "In progress" while unassigned and outside the sprint is precisely the
+  state a standup argues about, so the changes that describe the work come before the one that
+  announces it. They live in `jira/jira-start.ts`, each step independent, every failure collected
+  rather than thrown. A fourth, the estimate as story points, went with the sprint analysis that
+  produced it.
 - **The writes live on their own channel, `TriageStartInJira`, called after the tab is focused.** Not
-  folded into `TriageWork`, and the reason is measurable: four writes per ticket over the network is
-  seconds for a batch of eight, and awaiting them inside the handoff would hold the tab back for
-  exactly that long, which the tab's own rule forbids (it holds an agent that asks questions, and one
-  waiting behind the current tab is one nobody answers). The renderer therefore opens, focuses, *then*
+  folded into `TriageWork`, and the reason is measurable: three writes per ticket over the network is
+  seconds for a batch, and awaiting them inside the handoff would hold the tab back for exactly that
+  long, which the tab's own rule forbids (it holds an agent that asks questions, and one waiting
+  behind the current tab is one nobody answers). The renderer therefore opens, focuses, *then*
   records. Folding the two back into one channel is the change to refuse.
 - **Nothing in Jira can stop the handoff.** A failed write stamps a message and touches nothing else;
   Jira not being configured is the same case, reported in one sentence, since this app works for
   someone who never entered a token. `ok` on that channel is about whether the bookkeeping ran, never
   about whether the handoff succeeded, and the session is running either way.
-- **The estimate comes from the analysis, never from click time.** `TriagedTicket.estimate` is asked of
-  the model alongside the verdict, snapped onto `STORY_POINT_SCALE` by `nearestStoryPoints`, and read
-  back off disk by the handoff through `TriageStore.findTicket`. That is what lets the channel keep
-  carrying nothing but keys while still writing a number somebody will plan against: the value was
-  produced by the pass that actually read the description. A missing or unusable value stays `null` and
-  the step is **skipped**, because there is no safe default for a number a human plans against, and a
-  blank field at least reads as a question nobody answered. The rounding also runs on read, so a
-  hand-edited or older `triage.json` cannot put a value off the scale into a ticket.
-- **The story point field has to be discovered, and cannot be hardcoded.** There is no fixed id: a
-  company-managed project calls it `Story Points`, a team-managed one `Story point estimate`, and the
-  `customfield_xxxxx` behind either is allocated per site. That is the same fact that keeps story points
-  out of the Jira tab's display. `pickStoryPointField` asks `/rest/api/3/field`, keeps only
-  **number-typed** fields (a text field of the same name left by an import would accept a PUT and store
-  something the board cannot sum) and prefers the team-managed built-in when a site carries both, since
-  only one of them is the field the board adds up. Looked up once per handoff, not once per ticket.
 - **The sprint move goes through the Agile API**, `POST /rest/agile/1.0/sprint/{id}/issue`, for the
   reason `listSprints` exists: an issue's sprint is another per-site `customfield_xxxxx`, and the Agile
   endpoint says the same thing by sprint id with nothing to discover. One key per call even though it
-  takes a list, so a single rejected ticket cannot fail or hide behind the seven that were fine.
+  takes a list, so a single rejected ticket cannot fail or hide behind the seven that were fine. The
+  sprint list is read at the click, never cached: a list held since launch would move a ticket into
+  the sprint that has just closed.
 - **"Current sprint" means `state === 'active'`, read and never inferred from position.** `listSprints`
   sorts active first for display, and relying on that would make `pickActiveSprint` silently wrong the
   day the sort changes for a display reason, with a ticket landing in another iteration. A board between
   sprints has none, which is real and reported as skipped rather than falling back to the next future
   sprint: moving a ticket into a sprint nobody has started is not what was asked.
 - **The in-progress transition is chosen by category, and the name is only a tiebreak.**
-  `IssueTransition` now carries `stage`, from the destination's `statusCategory`, for the reason an
+  `IssueTransition` carries `stage`, from the destination's `statusCategory`, for the reason an
   issue's own stage does: status names are per-project and renamed at will, so matching the string "in
   progress" finds nothing on a board that calls it "Développement". The short word list in
   `pickStartTransition` only ranks the candidates when a workflow offers several in-progress
   destinations at once, and never decides alone. No in-progress move available is a **skip**: the common
   case is a ticket already in progress, which is the state that was asked for.
 - **Transitions are read at the moment of the write**, like the tab's own context menu: a workflow
-  decides which moves are legal from the current status, and the three writes above may have just
+  decides which moves are legal from the current status, and the two writes above may have just
   changed it.
-- **The writes are announced before they happen and reported after.** `describeWork` builds both
-  buttons' tooltips and names the four writes, because a control that did not say it touches Jira is one
-  whose consequences you discover at the next standup; the estimate is quoted when there is one and its
-  absence stated when there is not, an unmentioned omission reading as a promise. `describeStart` is the
-  account afterwards: failures named and counted, since "some writes failed" is useless when the point
-  is knowing which ticket and which step, and skips collapsed to their distinct reasons, eight tickets
-  missing the same field being one fact.
+- **The writes are reported after they happen.** `describeStart` is the account: failures named and
+  counted, since "some writes failed" is useless when the point is knowing which ticket and which
+  step, and skips collapsed to their distinct reasons, eight tickets missing the same active sprint
+  being one fact.
 - **Each handoff gets its OWN tab**, `workActionId(keys)` and not one shared id. Reuse is right for a
   commit or a branch, where a second click means "do that again"; it is wrong for a tab holding a
   long-lived interactive session. Shared, `runProjectCommand` found the previous handoff still running
@@ -2807,21 +2456,12 @@ The bullets that follow are the reasons and the traps, the new ones first.
   ignoring you. Keyed on the tickets rather than unique per click, because two clicks on the **same**
   ticket must land in the session already working it, not start a second agent on one worktree. The
   reserved prefix survives the suffix, which is what keeps `isUnreachable` from closing it.
-- **The tab statuses are re-read on refresh, the verdicts never are.** `status` and `assignee` used to
-  be frozen at analysis time with everything else, so a ticket analysed as `Ready` still read `Ready`
-  after `Work on this` had moved it, and long after it was done: the one column that has to be current
-  was the only one that never changed. `applyLiveFields` refreshes those two and nothing else, because
-  a verdict is what a paid run concluded and only another run may replace it. Queried by **key** and
-  not by sprint: a stored analysis outlives its sprint, and a query scoped to open sprints would stop
-  refreshing exactly the tickets that moved on.
-- **Both buttons go through `bindWork`, which stops the click.** They open a menu on a **left** click,
-  and they were shipped completely dead: `showContextMenu` dismissed on any `click` reaching
-  `document`, so the opening click shut the menu in the same tick, with nothing on screen and nothing
-  in the logs, the menu being created and removed before a frame was painted. **This no longer depends
-  on the call site** (see the context menu section below): the `stopPropagation` here is kept because
-  it also stops the click travelling past the row, not because the menu needs it.
 
 ## Watching an unattended run's pull request
+
+> **Nothing in the app creates a record any more.** The unattended handoff that did was removed
+> after 14.0.0 (see "Triage tab: removed after 14.0.0"). The watcher, `auto-runs.json` and their
+> channels are kept as they are, and follow only the records already on disk.
 
 - **The app watches and launches; the agent reads, fixes, replies and announces.** The same dividing
   line the unattended handoff draws, applied one step later. `gh-write.ts` holds no comment write and
@@ -2974,7 +2614,7 @@ second monitor. Removed on 2026-10-05, for two reasons:
 If a second window ever comes back, `createTerminalView` (`terminal-view.ts`) is still the seam it
 would plug into: it builds the xterm and knows nothing about panes.
 
-## Agent runs: four of them, four models, one profile
+## Agent runs: three of them, three models, one profile
 
 ### The app drives a CLI agent, not Claude Code
 
@@ -2986,8 +2626,8 @@ app has to run whichever agent its user has.
   flags, feed it this way, read its answer that way", and all four differ between agents. Three of
   the four fail in **silence** when wrong, which is why they are settings rather than assumptions:
   a missing "answer and exit" flag spawns an interactive UI into a pipe and the run sits there until
-  its timeout; a prompt sent the wrong way arrives truncated rather than refused, a sprint prompt
-  being tens of kilobytes; and a template without a read-only restriction runs a pull request review
+  its timeout; a prompt sent the wrong way arrives truncated rather than refused, a review prompt
+  carrying a whole patch; and a template without a read-only restriction runs a pull request review
   with an agent that can write to the repository it is reviewing.
 - **A command template, not a field per flag.** This app cannot anticipate the options of a CLI it
   has never seen, so the profile carries one line the user copies from their agent's documentation
@@ -3004,11 +2644,11 @@ app has to run whichever agent its user has.
 - **`Test` is the only thing that proves a profile.** One run, a one-word prompt, thirty seconds, and
   the answer carries the **command line** either way. It exists because a headless run has no
   terminal tab by design: without it a wrong flag reads as thirty seconds of nothing, and at the
-  analysis budget it would read as a quarter of an hour of nothing. Same reasoning as `JiraTest`,
+  default budget it would read as a quarter of an hour of nothing. Same reasoning as `JiraTest`,
   where one real query is the only proof the credentials are good.
 - **Every failure names the command.** `runAgent` appends it to each message it writes. This is the
   single most useful line in the refactor, and it is a consequence of the design rather than a
-  decoration: the three headless runs are invisible on purpose, so the only way to diagnose them is
+  decoration: the headless runs are invisible on purpose, so the only way to diagnose them is
   to say what was launched.
 - **`stream-json` is a capability, not a requirement.** An agent whose format the app can read gets
   the live progress line, the file being opened and the step count; one whose format it cannot gets
@@ -3021,10 +2661,10 @@ app has to run whichever agent its user has.
   it, to read the standards in the workspace and the conventions in the repository at once. Without
   the flag the review runs **in the repository**, which of the two is the one a code review cannot do
   without.
-- **The settings keys were renamed and the old ones are still read.** `claudeAnalysisModel` and its
-  three siblings became `agent*`, and `claudeContextRoot` became `workspaceRoot`. A settings file
+- **The settings keys were renamed and the old ones are still read.** `claudeWorkModel` and its
+  siblings became `agent*`, and `claudeContextRoot` became `workspaceRoot`. A settings file
   written before the rename is the normal case, not an edge one: without the fallback, the update
-  that renamed them would silently empty four pinned models and move every session's starting folder.
+  that renamed them would silently empty the pinned models and move every session's starting folder.
   Read once, rewritten under the new name on the next save. `workspaceRoot` cannot go through
   `asString`, because an explicitly empty value is a real answer there meaning "start in the
   repository", and only an **absent** key may take the default.
@@ -3038,19 +2678,19 @@ app has to run whichever agent its user has.
   nothing is renamed here, Claude Code still finds its file where it looks.
 
 
-- **Four settings and not one, and the reason is not configurability for its own sake.** These are
-  four different jobs: classifying a sprint is bulk reading where speed and cost dominate,
-  implementing a ticket wants the strongest model there is, writing a commit message from a diff is
-  short and frequent, and reviewing a pull request is bulk reading against a written standard with a
-  consequence at the end. A single field would be right for one of them and wrong for the other
-  three, and the two that suffer most are the ones nobody can intervene in once they start: the
-  sprint analysis and the review.
+- **Three settings and not one, and the reason is not configurability for its own sake.** These are
+  three different jobs: implementing a ticket wants the strongest model there is, writing a commit
+  message from a diff is short and frequent, and reviewing a pull request is bulk reading against a
+  written standard with a consequence at the end. A single field would be right for one of them and
+  wrong for the other two, and the one that suffers most is the one nobody can intervene in once it
+  starts: the review. The fourth, the sprint analysis model (`agentAnalysisModel`), went with the
+  analysis after 14.0.0.
 - **Empty means "whatever Claude Code is set to", and it is spelled by the ABSENCE of the flag.** The
   CLI rejects a blank model, so `--model ""` is a run that fails before it starts, not a default. That
   is why `modelArgs` returns `[]` and `modelFlag` returns `''` rather than either producing an empty
   option.
-- **One whitelist, in `shared/agent-model.ts`, applied to all four. It decides what a model NAME may look like; what the flag is CALLED lives in the profile.** Only the `Work on this` handoff
-  actually reaches a shell (`bash -ic`), where brackets are glob characters and `$` expands; the two
+- **One whitelist, in `shared/agent-model.ts`, applied to all three. It decides what a model NAME may look like; what the flag is CALLED lives in the profile.** Only the ticket handoffs
+  actually reach a shell (`bash -ic`), where brackets are glob characters and `$` expands; the two
   headless runs go through `spawn` with an argument array and would have been safe either way. The rule
   is uniform because two rules eventually get applied to the wrong call site. `claude-opus-5[1m]` is a
   legitimate pinned name, hence the brackets in the pattern and the double quotes in `modelFlag`.
@@ -3064,10 +2704,10 @@ app has to run whichever agent its user has.
   as the default with nothing said. That is the failure `asPatch` already records in its own comment: a
   setting failing in complete silence. `asPatch` itself passes the value on **as typed** and leaves the
   judgement to the store, one question having one answer.
-- **`runClaude` is no longer triage's.** Its `model`, `timeoutMs` and `label` options exist because a
-  second caller arrived: fifteen minutes is right for a sprint and absurd for a commit message, and
-  "the analysis timed out" in front of a commit form describes something nobody asked for. It still
-  lives under `triage/` only because moving it would be churn in every importer for a folder name.
+- **`runAgent` takes its `model`, `timeoutMs` and `label` per call** because its callers differ:
+  fifteen minutes is right for a review and absurd for a commit message, and "the review timed out"
+  in front of a commit form describes something nobody asked for. `work-command.ts` still lives
+  under `triage/` only because moving it would be churn in every importer for a folder name.
 
 ## Generate: a commit message from the staged diff
 
@@ -3201,11 +2841,9 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   `restoreAgentSessions` takes a `resumePrompt` and passes one generic sentence naming the card,
   which Claude Code accepts as a positional prompt beside `--resume`. Worded for any agent: the app
   knows the conversation wrote the card, not how.
-- **What went with the Triage tab, and what did not.** The panel and its markup are gone, and a
-  stored `activeStrip: 'triage'` or `triageHeight` reopens on this tab at the same height. The
-  analysis service, `triage.json`, the Tickets tab's `Analyse this ticket` and the job card it
-  shows are still there, and still described under "Triage tab" below; their removal is a separate
-  change.
+- **What went with the Triage tab, and what did not.** The panel and its markup went in 14.0.0, and
+  the rest of the analysis after it (see "Triage tab: removed after 14.0.0"). A stored
+  `activeStrip: 'triage'` or `triageHeight` still reopens on this tab at the same height.
 
 ## Today tab: what is waiting, one card per source
 
@@ -3533,7 +3171,7 @@ the pairing the Git tab's `...` button and the fold's double-click already recor
   change to refuse. Ordered by use rather than by kind: the actions first, the tag entries last, being
   the ones that edit configuration rather than run something.
 - **The tag entries open a SECOND menu at the same spot**, the app's standing answer to a submenu
-  (the Jira repository picker and the Triage handoff both do it). A real submenu means hover timers,
+  (the Tickets tab's repository pickers do it too). A real submenu means hover timers,
   edge flipping and a keyboard model, which is a menu framework for a list of five words.
 - **`Add a tag` goes straight to the field when the vocabulary is empty.** A second menu holding a
   single `New tag` entry is a click spent asking a question with one answer. That is the state of a
@@ -3687,11 +3325,7 @@ Added on 2026-09-04, the tab having had five columns and no way to know what any
 Added on 2026-09-03. Two surfaces name a project outside the projects table, and both show its tags:
 the pull request tab's repository column and the project cell of every worktree row. The Git tab
 showed them on its repository tabs until those became a `<select>` (2026-10-22), whose options hold
-text only. Jira lists issues, so there is nothing to tag there. Triage is no longer in that list, and what it
-shows is not this vocabulary: a ticket's domain and its `100% agent` flag are chips a run produced,
-closed and fixed, reaching the same palette **tokens** through their own modifiers. They borrow the
-drawing and share none of the plumbing, deliberately, `AppSettings.tagColors` being the user's, keyed
-by word, and the word `backend` existing in both.
+text only. Jira lists issues, so there is nothing to tag there.
 
 - **The chip does not travel; the dot does.** Both surfaces are fixed-width and read down their
   length: 190px for the pull request repositories, a 104px grid track for a
@@ -3724,8 +3358,8 @@ by word, and the word `backend` existing in both.
   `.tag-dots` shows four whole dots and a sliver of a fifth, and that sliver **is** the cue, the
   ellipsis of a name said in the only vocabulary a strip of dots has. Nothing is lost: the `title`
   names every tag whatever the width shows.
-- **The strip is one `role="img"` with the tag list as its label**, the pattern the Triage tab's state
-  marker already uses. A `title` on a span holding no text is announced by nothing, so without it the
+- **The strip is one `role="img"` with the tag list as its label.** A `title` on a span holding no
+  text is announced by nothing, so without it the
   dots would be a statement that exists for a sighted reader only. One image and not one per dot, for
   the same reason there is one tooltip: the fact is the set, and five images announcing a colour each
   is a row nobody can listen to.
@@ -3765,12 +3399,13 @@ on exactly one machine: the defaults, two helpers and three skills were the auth
   detached, a locked folder told apart from a dirty one. `worktreesRoot` (empty = a `worktrees`
   folder beside the repository) says where; `worktreeHelper` set to a name keeps a helper doing it
   in a terminal tab, as before. Pinned by a test on a real repository with a real origin.
-- **Handoffs have a built-in prompt, and a skill as an override.** `handoffAsk`, `handoffAuto` and
-  `handoffFeedback` name a slash command (`/ticket`); empty is the app's own sentence, which says
-  what to do and where `triage.json` is, so the session reads the notes from it. It holds only
-  this app's text, because it lands in a double-quoted shell argument. `migrateHandoffs` fills a
-  key that was never stored with the skill of the old name when one is installed, once, so an
-  install that used `/ticket` keeps it; an empty key that was saved stays empty.
+- **Handoffs have a built-in prompt, and a skill as an override.** `handoffAsk`, `handoffTakeCharge`
+  and `handoffFeedback` name a slash command (`/ticket`); empty is the app's own sentence, which says
+  what to do. It holds only this app's text, because it lands in a double-quoted shell argument.
+  `migrateHandoffs` fills a key that was never stored with the skill of the old name when one is
+  installed, once, so an install that used `/ticket` keeps it; an empty key that was saved stays
+  empty. `handoffTakeCharge` has no old name and starts empty, and the `handoffAuto` it replaced is
+  not carried over: it named the skill of the removed unattended run.
 - **Plan mode is a profile field, `planArgs`, not a second command.** A plan session runs the
   interactive command's program followed by those arguments (`buildPlanCommand`), so the two can
   never name different binaries, and any later feature that opens a session in plan mode builds it
@@ -4014,7 +3649,7 @@ library: there is no API for a caller to break, so "breaking" has to be defined 
 person running it. It is, and these are the cases:
 
 - **MAJOR** when an upgrade does not leave the app as its owner left it. Stored state that can no
-  longer be read or that loses a value (`settings.json`, `triage.json`, `auto-runs.json`,
+  longer be read or that loses a value (`settings.json`, `auto-runs.json`,
   `pull-reviews.json`, `automations.json`), a setting that has to be filled in again, or a
   feature that is **removed** rather than changed. A visible affordance disappearing counts:
   somebody had it yesterday and does not today, which is exactly what a major number is for

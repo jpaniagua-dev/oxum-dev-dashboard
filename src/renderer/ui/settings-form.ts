@@ -118,13 +118,12 @@ function signatureOf(
 }
 
 /**
- * The four model fields, as one object rather than four properties.
+ * The three model fields, as one object rather than three properties.
  *
  * Named so the render loop can be keyed (`keyof AgentModelDrafts`) instead of repeating the same
  * field three times with a different property each.
  */
 interface AgentModelDrafts {
-  analysis: string;
   work: string;
   commit: string;
   review: string;
@@ -227,8 +226,8 @@ export class SettingsForm {
   /** Interface font size draft, separate from the terminal's: see `renderInterface`. */
   private uiFontSize: number = UI_FONT_SIZE.default;
   /** Empty means "the default folder", so it is never coerced to the resolved path. */
-  /** The four model drafts. Empty is a real value: it means "let the agent decide". */
-  private agentModels: AgentModelDrafts = { analysis: '', work: '', commit: '', review: '' };
+  /** The three model drafts. Empty is a real value: it means "let the agent decide". */
+  private agentModels: AgentModelDrafts = { work: '', commit: '', review: '' };
   /** The two executables the Extensions tab runs. */
   private commands = { claude: 'claude', codex: 'codex' };
   /** The Explorer's editor program, and its exclusions as typed: one pattern per line. */
@@ -238,7 +237,7 @@ export class SettingsForm {
   /** The folder Detect scans, and the one an agent session starts in. Empty means not set. */
   private roots = { projects: '', workspace: '' };
   private worktrees = { helper: '', root: '' };
-  private handoffs = { ask: '', auto: '', feedback: '' };
+  private handoffs = { ask: '', takeCharge: '', feedback: '' };
   private updateCheck = true;
   private restoreAgents = true;
   private themeMode: ThemeMode = 'system';
@@ -330,7 +329,6 @@ export class SettingsForm {
     jira: JiraConfig,
   ): Promise<void> {
     this.agentModels = {
-      analysis: settings.agentAnalysisModel,
       work: settings.agentWorkModel,
       commit: settings.agentCommitModel,
       review: settings.agentReviewModel,
@@ -351,7 +349,7 @@ export class SettingsForm {
     this.themeMode = settings.themeMode;
     this.handoffs = {
       ask: settings.handoffAsk,
-      auto: settings.handoffAuto,
+      takeCharge: settings.handoffTakeCharge,
       feedback: settings.handoffFeedback,
     };
     this.agentStatus = '';
@@ -487,7 +485,6 @@ export class SettingsForm {
     ).length;
     const profile = this.profiles.find((entry) => entry.id === this.defaultProfileId);
     const models = [
-      this.agentModels.analysis,
       this.agentModels.work,
       this.agentModels.commit,
       this.agentModels.review,
@@ -813,21 +810,15 @@ export class SettingsForm {
     this.hosts.claude.append(this.group('Which agent', '', which));
 
     /*
-     * Four fields and not one, because the four runs are four jobs: classifying a sprint is bulk
-     * reading where speed and cost dominate, implementing a ticket wants the strongest model there
-     * is, a commit message is short and frequent, and a review reads a patch against a standard.
-     * One setting would be wrong for three of them.
+     * Three fields and not one, because the three runs are three jobs: implementing a ticket wants
+     * the strongest model there is, a commit message is short and frequent, and a review reads a
+     * patch against a standard. One setting would be wrong for two of them.
      */
     const tasks: readonly { key: keyof AgentModelDrafts; label: string; help: string }[] = [
       {
-        key: 'analysis',
-        label: 'Sprint triage',
-        help: 'Reads every ticket of a sprint to sort out which ones an agent can take on. Long and mostly reading: a fast model keeps it quick and cheap.',
-      },
-      {
         key: 'work',
         label: 'Working on a ticket',
-        help: 'Implements a ticket in a terminal tab when you press Work on this. This is the run that writes code, where the strongest model pays off.',
+        help: 'Implements a ticket in a terminal tab when you press Work on this or Take charge. This is the run that writes code, where the strongest model pays off.',
       },
       {
         key: 'commit',
@@ -961,13 +952,13 @@ export class SettingsForm {
         'headless',
         'Command for background runs',
         'agent --print {model}',
-        'Used for the sprint triage, commit messages and reviews, which run without a terminal. It must make the agent answer and exit, and should keep it to reading files: the review trusts it.',
+        'Used for commit messages and reviews, which run without a terminal. It must make the agent answer and exit, and should keep it to reading files: the review trusts it.',
       ),
       profileField(
         'interactive',
         'Command for terminal sessions',
         'agent {model}',
-        'Used by Work on this, which opens the agent in a terminal tab. The prompt is added at the end as a quoted argument.',
+        'Used by Work on this and Take charge, which open the agent in a terminal tab. The prompt is added at the end as a quoted argument.',
       ),
       profileField(
         'planArgs',
@@ -1088,12 +1079,12 @@ export class SettingsForm {
       [
         'ask',
         'Skill for Work on this',
-        "The slash command a ticket is handed to from the Triage and Tickets tabs, such as /ticket. Empty sends the app's own prompt.",
+        "The slash command a ticket is handed to from the Tickets tab, such as /ticket. Empty sends the app's own prompt.",
       ],
       [
-        'auto',
-        'Skill for unattended runs',
-        "The skill of a run that goes all the way to a pull request on its own. Empty sends the app's own prompt.",
+        'takeCharge',
+        'Skill for Take charge',
+        "The slash command Take charge hands a ticket to, run as /skill KEY: it reads the ticket and decides whether to do it or to ask. Empty sends the app's own prompt.",
       ],
       [
         'feedback',
@@ -2487,7 +2478,6 @@ export class SettingsForm {
     const saved = await window.api.updateSettings({
       terminalFontSize: this.fontSize,
       uiFontSize: this.uiFontSize,
-      agentAnalysisModel: this.agentModels.analysis,
       agentWorkModel: this.agentModels.work,
       agentCommitModel: this.agentModels.commit,
       agentReviewModel: this.agentModels.review,
@@ -2507,7 +2497,7 @@ export class SettingsForm {
       worktreeHelper: this.worktrees.helper,
       worktreesRoot: this.worktrees.root,
       handoffAsk: this.handoffs.ask,
-      handoffAuto: this.handoffs.auto,
+      handoffTakeCharge: this.handoffs.takeCharge,
       handoffFeedback: this.handoffs.feedback,
       updateCheck: this.updateCheck,
       restoreAgentSessions: this.restoreAgents,
@@ -2522,7 +2512,6 @@ export class SettingsForm {
     // will not use to empty, so realigning the draft on what was actually stored is what makes the
     // field agree with the setting. Without it, a rejected value stays on screen looking saved.
     this.agentModels = {
-      analysis: saved.agentAnalysisModel,
       work: saved.agentWorkModel,
       commit: saved.agentCommitModel,
       review: saved.agentReviewModel,
@@ -2543,7 +2532,11 @@ export class SettingsForm {
     this.worktrees = { helper: saved.worktreeHelper, root: saved.worktreesRoot };
     this.updateCheck = saved.updateCheck;
     this.restoreAgents = saved.restoreAgentSessions;
-    this.handoffs = { ask: saved.handoffAsk, auto: saved.handoffAuto, feedback: saved.handoffFeedback };
+    this.handoffs = {
+      ask: saved.handoffAsk,
+      takeCharge: saved.handoffTakeCharge,
+      feedback: saved.handoffFeedback,
+    };
     // Read back like the sizes and the models, and here it matters more than for either: the store
     // **completes** this map, giving a colour to any tag added in this very session, so the draft would
     // otherwise stay short of what was stored and the signature would never match the echo.

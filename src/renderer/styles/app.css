@@ -887,8 +887,8 @@ body {
  * The pull request panel's third column, where the Jira panel has two.
  *
  * A modifier rather than a change to `.pulls`, because that class paints both panels: widening the
- * grid there would have moved the Jira tab's columns for a feature it does not have. Same 340px as
- * the Triage tab's overview, so the two master-detail tabs read at the same rhythm.
+ * grid there would have moved the Jira tab's columns for a feature it does not have. 340px holds a
+ * paragraph at a readable measure.
  */
 .pulls--detail {
   grid-template-columns: 190px minmax(0, 1fr) 340px;
@@ -919,7 +919,7 @@ body {
  *
  * It holds the coverage sentence when nothing runs and the progress bar when something does, and
  * the two never sit side by side: the counts describe the PREVIOUS run, and putting them next to a
- * live status invites reading them as the one being produced. Same rule as the Triage bar.
+ * live status invites reading them as the one being produced.
  */
 .pulls__bar {
   display: flex;
@@ -5549,55 +5549,14 @@ body {
   font-size: var(--font-xs);
 }
 
-/* ------------------------------------------------------------------ triage */
+/* --------------------------------------------------------- run and overview */
 
 /*
- * The Triage tab reuses the `.pulls` master-detail grammar: sprints on the left, the analysis on the
- * right. Only what is new to this tab is styled here, which is the `Analyse` button on a sprint row,
- * the verdict chips and the ticket rows.
- */
-
-/*
- * The active sprint's marker: a filled dot, green because "this is the one running".
+ * The run buttons, the running bar and the overview blocks of the Pull requests tab's review.
  *
- * Deliberately not a `.icon-button`: it is a state, so it takes no hover, no cursor and no focus.
+ * Their `triage__` names outlive the tab they were written for: the review reused them as they were,
+ * and renaming them is churn in two files for a prefix.
  */
-/*
- * Three columns: the sprints, their tickets, and the overview of the selected one.
- *
- * Same grammar as the Git tab, and for the same reason it grew a third column there: the last one
- * holds prose that cannot be read in the width a list leaves over. No splitter, unlike Git: a diff
- * wants whatever width you can give it, whereas this column holds a paragraph, and a fixed readable
- * measure is better than one the reader has to tune. It also spares the app a fourth resizer module,
- * which its own notes warn against generalising.
- *
- * `[hidden]` needs saying explicitly: a `display` set by a class beats the browser's own, the same
- * trap `.pulls` and `.terminal__view` already carry.
- */
-.triage {
-  display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) 340px;
-  gap: 10px;
-  flex: 1;
-  min-height: 0;
-  padding: 8px 10px 10px;
-}
-
-.triage[hidden] {
-  display: none;
-}
-
-.triage__overview {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-height: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-raised);
-  overflow-y: auto;
-}
 
 .triage__overview-empty {
   margin: 0;
@@ -5635,40 +5594,6 @@ body {
   font-weight: 600;
 }
 
-/*
- * The verdict, spelled out in full here.
- *
- * The sub-tab above says `Backend` in one word because five labels have to fit a bar; this column
- * has room for the sentence, and it is the first thing the reader wants confirmed.
- */
-.triage__verdict {
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--surface-inset);
-  color: var(--text-dim);
-  font-size: var(--font-2xs);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-/* The tone is carried by the text alone: this app has no soft success or warning ground, and
-   inventing one here would be a token nobody else can reuse. */
-.triage__verdict--ready {
-  color: var(--success);
-}
-
-.triage__verdict--needs-decision {
-  color: var(--warning);
-}
-
-/* Each block of the overview is a small labelled section, so the eye can jump to the question. */
-.triage__block {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .triage__block-label {
   color: var(--text-faint);
   font-size: var(--font-2xs);
@@ -5684,45 +5609,11 @@ body {
   white-space: pre-wrap;
 }
 
-/* The question is the one thing here that asks something of the reader, so it alone is called out. */
-.triage__block--question {
-  padding: 8px 10px;
-  border-left: 2px solid var(--warning);
-  border-radius: var(--radius-sm);
-  background: var(--surface-inset);
-}
-
 /*
- * The ticket's own text, capped.
- *
- * A consolidated story runs longer than this column, and a description that pushes the verdict off
- * screen defeats the point of showing them together. It scrolls inside its own box.
- */
-.triage__description {
-  max-height: 180px;
-  overflow-y: auto;
-  color: var(--text-dim);
-  font-size: var(--font-sm);
-  white-space: pre-wrap;
-}
-
-.triage__state {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  color: var(--success);
-}
-
-.triage__state svg {
-  width: 8px;
-  height: 8px;
-}
-
-/*
- * Pushed to the end of the row so the sprint names stay left-aligned and comparable.
+ * Pushed to the end of the row so the repository names stay left-aligned and comparable.
  *
  * The `margin-left: auto` sits on the pair and not on either button: with one on each they would
- * split the free space between them and drift apart as the sprint names changed length.
+ * split the free space between them and drift apart as the names changed length.
  */
 .triage__actions {
   display: inline-flex;
@@ -5733,18 +5624,11 @@ body {
 }
 
 /*
- * Neither button is `.icon-button--row`, unlike the terminal icons of the pull request and Git
- * lists. Those are secondary affordances beside a row whose main gesture is elsewhere, so fading
- * them out until the row is hovered costs nothing. These two are the tab's primary action: an
- * `Analyse` button nobody can see until they hover the right row is a button nobody finds.
- */
-
-/*
  * While a run is going, the icon breathes.
  *
- * The button is disabled for the whole analysis, and a greyed control on its own says "unavailable"
+ * The button is disabled for the whole run, and a greyed control on its own says "unavailable"
  * rather than "working". This is the only cue that the minutes are being spent on purpose, so it is
- * on the row that is being analysed and nowhere else.
+ * on the row being worked on and nowhere else.
  */
 .triage__analyse--running {
   animation: triage-pulse 1.6s ease-in-out infinite;
@@ -5775,23 +5659,6 @@ body {
 }
 
 /*
- * The batch button sits at the far end of the bar, away from the sub-tabs.
- *
- * `margin-left: auto` rather than an order value: the tabs are what the bar is for, and a button
- * that starts a run of agents has no business sitting against them where a mis-aimed click on
- * "Ready" would land on it instead.
- *
- * The margin sits on the group and not on either button, because there are two of them since 5.12.0
- * and either can be absent: on the button, a sprint with no unattended ticket would push the other one
- * against the tabs. They are spaced by the shared `.button + .button` rule rather than by a `gap`, both
- * applying otherwise and summing to a spacing nobody chose.
- */
-.triage__work-group {
-  display: flex;
-  margin-left: auto;
-}
-
-/*
  * The overview's two buttons, spaced by the shared `.button + .button` rule and not by a `gap`.
  *
  * Both would apply, and the sum is a spacing nobody chose; the adjacency rule is the one every
@@ -5802,13 +5669,6 @@ body {
   flex-wrap: wrap;
 }
 
-/*
- * The running bar: indeterminate on purpose.
- *
- * Nothing here knows how long a run takes, so a bar that filled at an invented pace would be a
- * promise the tab cannot keep. This one only says "alive"; the line beside it carries the facts
- * (the file being read, the step count, the elapsed time).
- */
 /*
  * The running bar.
  *
@@ -5890,144 +5750,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * Colour on the two sub-tabs that carry an action, and nowhere else.
- *
- * "Ready" and "Decision" are the two the reader can do something about today. Toning all five would
- * make the row a rainbow in which none of them stands out, which is the opposite of what a count on
- * a tab is for. Scoped with `.triage__subtab` so the shared `.subtab` used by the Git and pull
- * request tabs keeps its own neutral look.
- */
-.triage__subtab--ready .subtab__count {
-  color: var(--success);
-}
-
-.triage__subtab--needs-decision .subtab__count {
-  color: var(--warning);
-}
-
-.triage__ticket {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-
-.triage__ticket:hover {
-  background: var(--surface-hover);
-}
-
-/* The selected row is the one the overview column is describing, so it has to stay obvious. */
-.triage__ticket--active {
-  background: var(--surface-inset);
-  border-color: transparent;
-  box-shadow: inset 2px 0 0 var(--primary);
-  color: var(--text);
-}
-
-.triage__ticket-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-/*
- * The domain and autonomy chips, on a row and in the overview.
- *
- * `align-self: center` is not cosmetic. Both heads are `align-items: baseline`, deliberately, so the
- * key and the summary sit on one line of text; a `.tag` is an `inline-flex` whose first child is an
- * empty dot, and its baseline is its bottom edge, so a baseline-aligned chip hangs low. Centring the
- * strip fixes it without moving the two things the baseline was for.
- *
- * `flex: none` so the summary is what gives way, its ellipsis being the one that should fire.
- */
-.triage__chips {
-  display: flex;
-  flex: none;
-  align-self: center;
-  gap: 4px;
-}
-
-/*
- * The palette, reaching the tokens rather than the `tag--<colour>` classes.
- *
- * The weaker coupling on purpose: those classes belong to the project tags, whose colours the user
- * assigns per workspace, and the two vocabularies share the literal word `backend`. Bound to a class,
- * recolouring a project tag would repaint verdicts nobody configured.
- */
-.triage__chip--front-end {
-  --tag-colour: var(--tag-blue);
-}
-
-.triage__chip--backend {
-  --tag-colour: var(--tag-green);
-}
-
-.triage__chip--full-stack {
-  --tag-colour: var(--tag-yellow);
-}
-
-/*
- * The `100% agent` chip wears the colour the `Ready` count already wears.
- *
- * An argument rather than a preference: the first guardrail is that the verdict is `ready`, so this
- * chip can only ever appear on a row that is already in that group. Sharing the colour says what it
- * is, ready and more so, instead of opening a seventh vocabulary.
- */
-.triage__chip--agent {
-  --tag-colour: var(--success);
-  color: var(--text);
-}
-
-/* The analysis claimed autonomy and a guardrail refused: stated, because an invisible rule reads as
-   a bug. Muted rather than alarming, nothing is wrong with the ticket. */
-.triage__chip--blocked {
-  --tag-colour: var(--border);
-}
-
-.triage__key {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--font-xs);
-  font-weight: 600;
-  color: var(--text-dim);
-}
-
-.triage__summary {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-size: var(--font-md);
-}
-
-.triage__assignee {
-  flex: none;
-  color: var(--text-faint);
-  font-size: var(--font-xs);
-}
-
-/* A question is something to answer, a reason something to know: only the first gets the accent. */
-.triage__question {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--font-sm);
-  border-left: 2px solid var(--warning);
-  padding-left: 8px;
-}
-
-.triage__reason {
-  margin: 0;
-  color: var(--text-dim);
-  font-size: var(--font-sm);
-}
-
 /* ---------------------------------------------------------------- worktrees */
 
 /*
@@ -6036,7 +5758,7 @@ body {
  * The only tab of this strip with no repository column, and that is its whole point: the question it
  * answers spans the clones ("where are my checkouts, which one holds uncommitted work"), so a column
  * to click through first would be the laborious version it replaces. `.pulls__bar` and `.pulls__list`
- * are reused for the two boxes, as the Jira and Triage panels already do.
+ * are reused for the two boxes, as the Jira panel already does.
  */
 .worktrees {
   display: grid;

@@ -7,7 +7,7 @@ import { describeGitError, git } from './run-git.js';
 /**
  * Generates a commit message from what is staged, with a headless Claude Code run.
  *
- * The second use of `runClaude`, and the one that made its options stop being triage's. It reads git,
+ * One of the runs `runAgent` serves, which is why its options are per caller. It reads git,
  * builds the prompt, runs the model and hands back a message. It does **not** commit: the answer goes
  * into the form's textarea and the commit stays a separate, deliberate click. A generator that also
  * committed would be a button that writes history from a diff nobody re-read.

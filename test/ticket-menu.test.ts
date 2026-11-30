@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  analyseTicketItem,
+  takeChargeItem,
   ticketCopies,
   ticketFullName,
-  verdictMessage,
   workOnTicketItem,
 } from '../src/renderer/ui/ticket-menu.js';
 
@@ -71,46 +70,25 @@ describe('workOnTicketItem', () => {
   });
 });
 
-describe('analyseTicketItem', () => {
+describe('takeChargeItem', () => {
   const jira = { key: 'PROJ-123', source: 'jira' as const };
 
-  it('analyses a Jira ticket still to start, or already in progress', () => {
-    expect(analyseTicketItem({ ...jira, stage: 'todo' }, false)).toEqual({
-      label: 'Analyse this ticket',
-      hint: 'Runs the Triage analysis on PROJ-123 alone; the verdict lands in the Triage tab, under its sprint',
+  it('hands a Jira ticket still to start, or already in progress, to the agent', () => {
+    expect(takeChargeItem({ ...jira, stage: 'todo' })).toEqual({
+      label: 'Take charge',
+      hint: 'The agent reads PROJ-123, does it if it is ready, and asks otherwise',
       disabled: false,
     });
-    expect(analyseTicketItem({ ...jira, stage: 'in-progress' }, false).disabled).toBe(false);
+    expect(takeChargeItem({ ...jira, stage: 'in-progress' }).disabled).toBe(false);
   });
 
-  it('greys a finished ticket, a local one, and any ticket while an analysis runs', () => {
-    expect(analyseTicketItem({ ...jira, stage: 'done' }, false)).toMatchObject({
+  it('greys a finished ticket and a local one, and says why', () => {
+    expect(takeChargeItem({ ...jira, stage: 'done' })).toMatchObject({
       disabled: true,
-      hint: 'PROJ-123 is done: there is nothing left to analyse',
+      hint: 'PROJ-123 is done: there is nothing left to take on',
     });
-    expect(
-      analyseTicketItem({ key: 'LOC-12', source: 'local', stage: 'todo' }, false).hint,
-    ).toMatch(/reads Jira/);
-    expect(analyseTicketItem({ ...jira, stage: 'todo' }, true)).toMatchObject({
-      disabled: true,
-      hint: 'An analysis is already running',
-    });
-  });
-});
-
-describe('verdictMessage', () => {
-  it('names the verdict with its estimate', () => {
-    expect(verdictMessage({ key: 'PROJ-123', verdict: 'ready', estimate: 2 })).toBe(
-      'PROJ-123: Ready to build, 2 points',
-    );
-    expect(verdictMessage({ key: 'PROJ-123', verdict: 'ready', estimate: 1 })).toBe(
-      'PROJ-123: Ready to build, 1 point',
-    );
-  });
-
-  it('says no number when the analysis gave none', () => {
-    expect(verdictMessage({ key: 'PROJ-123', verdict: 'needs-decision', estimate: null })).toBe(
-      'PROJ-123: Waiting on a decision',
-    );
+    const local = takeChargeItem({ key: 'LOC-12', source: 'local', stage: 'todo' });
+    expect(local.disabled).toBe(true);
+    expect(local.hint).toMatch(/reads Jira/);
   });
 });

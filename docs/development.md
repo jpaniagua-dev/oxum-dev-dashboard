@@ -30,7 +30,7 @@ in `resources/installer.nsh`.
 
 ```
 src/shared/contracts.ts        every main <-> renderer type and channel
-src/main/                      services: projects, git, github, jira, triage, review, terminal,
+src/main/                      services: projects, git, github, jira, review, terminal,
                                automation, vault, extensions, explorer, editor, tickets, updates
 src/main/spawn/                every process spawn, off the main thread
 src/preload/index.ts           the only bridge the renderers have

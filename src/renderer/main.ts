@@ -18,7 +18,6 @@ import type {
   TerminalSession,
   JiraState,
   TriageHandoff,
-  TriageState,
   AutoRunRecord,
   JiraViewId,
   Project,
@@ -88,12 +87,7 @@ import { attachGitSplitter } from './ui/git-split.js';
 import { mergeOptionsFor } from './ui/presenters.js';
 import { scrollToReveal } from './ui/virtual-window.js';
 import { renderJiraBoard, transitionTo, withLocalTickets } from './ui/jira-board.js';
-import {
-  analyseTicketItem,
-  ticketCopies,
-  verdictMessage,
-  workOnTicketItem,
-} from './ui/ticket-menu.js';
+import { takeChargeItem, ticketCopies, workOnTicketItem } from './ui/ticket-menu.js';
 import {
   LOCAL_STAGES,
   localAsIssue,
@@ -232,7 +226,6 @@ class App {
   private worktreesEditing = false;
   /** Single-flight state for the worktree read. See {@link singleFlight}. */
   private readonly worktreesFlight: Flight = idleFlight();
-  private triage: TriageState | null = null;
   private automations: AutomationState | null = null;
   /** The skills a rule can run, or null until the first read of the Rules tab. */
   private automationSkills: readonly string[] | null = null;
@@ -427,11 +420,10 @@ class App {
     this.terminal.setLayout(bootstrap.layout);
     this.sessions = bootstrap.terminals;
     this.board = new TerminalBoard(requireElement('terminal-board'), {
-      onOpenJob: (kind) => {
+      onOpenJob: () => {
         // The strip changes and the board stays: a headless run has no session to show down here,
-        // and its result only ever lands in the tab that started it.
-        // A ticket analysis is started from the Tickets tab, which is where its verdict is said.
-        this.strip?.select(kind === 'triage' ? 'jira' : 'pulls');
+        // and its result only ever lands in the tab that started it, the review's in Pull requests.
+        this.strip?.select('pulls');
       },
       // A card keeps the board on screen and puts its live terminal in the sidebar beside it.
       onOpen: (terminalId) => {
@@ -643,10 +635,6 @@ class App {
       if (this.strip?.active === 'automations') {
         this.renderAutomations();
       }
-    });
-    window.api.onTriageChanged((state) => {
-      this.triage = state;
-      this.renderBoard();
     });
     /*
      * Read at launch and kept live whichever tab is shown: the badge and the window title count the
@@ -1046,12 +1034,12 @@ class App {
     this.board?.render({
       sessions: this.sessions,
       /*
-       * The two headless runs, shaped where the shaping is testable.
+       * The headless runs, shaped where the shaping is testable.
        *
-       * Built on every paint rather than held as a field: both states already live here and arrive
-       * on their own channels, so a third copy would be one more thing able to lag behind them.
+       * Built on every paint rather than held as a field: the state already lives here and arrives
+       * on its own channel, so a second copy would be one more thing able to lag behind it.
        */
-      jobs: jobRuns(this.triage, this.pullReview),
+      jobs: jobRuns(this.pullReview),
       rows: this.rows,
       lastOutputAt: this.lastOutputAt,
       profiles: this.profiles,
@@ -1520,13 +1508,12 @@ class App {
   }
 
   /**
-   * Work on this, the same in plan mode, and the analysis alone: the Triage tab's own handoffs and run.
+   * Work on this, the same in plan mode, and Take charge: the three ways to hand a ticket to an agent.
    *
    * Greyed on a local ticket by the helpers, never hidden, so both menus carry the same three lines.
    */
   private agentItems(issue: JiraIssue, x: number, y: number): MenuItem[] {
     const planReady = (this.settings?.agentProfile.planArgs.trim().length ?? 0) > 0;
-    const running = this.triage !== null && this.triage.running !== null;
     return [
       {
         ...workOnTicketItem(issue, 'ask'),
@@ -1536,23 +1523,26 @@ class App {
         ...workOnTicketItem(issue, 'plan', planReady),
         run: () => this.openWorkProjectMenu([issue.key], x, y, 'plan'),
       },
-      { ...analyseTicketItem(issue, running), run: () => void this.analyseTicket(issue.key) },
+      { ...takeChargeItem(issue), run: () => void this.takeCharge(issue.key) },
     ];
   }
 
   /**
-   * Analyses one ticket and stays on the Tickets tab: the strip says it started, then gives the
-   * verdict; the whole answer is in the Triage tab, under the ticket's sprint.
+   * Hands one ticket to an agent that decides what to do with it, and brings its tab forward.
+   *
+   * Focused like every other handoff: the agent may stop on a question at once, and one waiting
+   * behind the current tab is one nobody answers. No Jira write follows, unlike `Work on this`: the
+   * agent may conclude the ticket is not ready, and a ticket moved to in progress on the way to that
+   * answer would say the opposite on the board.
    */
-  private async analyseTicket(key: string): Promise<void> {
-    this.stampMessage(`Analysing ${key}…`);
-    const run = await window.api.analyseTicket(key);
-    this.triage = run.state;
-    if (run.ticket !== null) {
-      this.stampMessage(verdictMessage(run.ticket));
-    } else {
-      this.stampMessage(`${key} not analysed: ${run.error ?? 'no verdict came back'}`);
+  private async takeCharge(key: string): Promise<void> {
+    const { terminalId, result } = await window.api.takeCharge(key);
+    this.stampMessage(result.message);
+    if (terminalId === null) {
+      console.warn('[take-charge]', result.message);
+      return;
     }
+    await this.focusTerminal(terminalId);
   }
 
   private copyItems(issue: JiraIssue): MenuItem[] {
@@ -1634,8 +1624,8 @@ class App {
   /**
    * The project list, with the one used for the last ticket first.
    *
-   * Shared by the two gestures that ask "which repository", branching from the Jira tab and handing a
-   * ticket to Claude Code from the Triage tab, because they are the same question about the same
+   * Shared by the two gestures that ask "which repository", branching from a ticket and handing it
+   * to the agent with `Work on this`, because they are the same question about the same
    * ticket: a repository chosen for one is the right first guess for the other, and two separate
    * memories would each be wrong half the time.
    */
@@ -1652,9 +1642,9 @@ class App {
    * Asks which repository the ticket lives in, then starts Claude Code there.
    *
    * Same second-menu-at-the-cursor gesture as the branch menu above, and for the same reasons, but
-   * the question is genuinely open here: the triage analysis reads Jira, which never says which of
-   * the four repositories an issue touches. Guessing would put a worktree in the wrong clone, so the
-   * choice stays with the reader, one click away.
+   * the question is genuinely open here: Jira never says which of the repositories an issue
+   * touches. Guessing would put a worktree in the wrong clone, so the choice stays with the reader,
+   * one click away.
    */
   private openWorkProjectMenu(
     keys: readonly string[],
@@ -1669,10 +1659,9 @@ class App {
     }
 
     const what = keys.length === 1 ? (keys[0] ?? '') : `${keys.length} tickets`;
-    // The hint names the handoff, because the two menus look identical and only one of them opens a
-    // session that publishes without asking. The repository question is the last moment the reader
-    // still sees which button they pressed.
-    const how = handoff === 'auto' ? 'unattended, ' : handoff === 'plan' ? 'in plan mode, ' : '';
+    // The hint names the handoff, because the two menus look identical: the repository question is
+    // the last moment the reader still sees which entry they pressed.
+    const how = handoff === 'plan' ? 'in plan mode, ' : '';
     showContextMenu(
       x,
       y,
@@ -1691,7 +1680,7 @@ class App {
    * answer behind the current tab is one nobody answers.
    *
    * The Jira writes come **after** the focus and on their own channel, which is the whole reason there
-   * are two: four writes per ticket over the network is seconds for a batch of eight, and awaiting them
+   * are two: three writes per ticket over the network is seconds for a batch of eight, and awaiting them
    * before focusing would hold the tab back for exactly as long. They are also allowed to fail without
    * touching the session, so a failed sprint move stamps a message and nothing else, and the tab is
    * never left unfocused because a board refused something.
@@ -1704,7 +1693,7 @@ class App {
     const { terminalId, result } = await window.api.workOnTickets(projectId, [...keys], handoff);
     this.stampMessage(result.message);
     if (terminalId === null) {
-      console.warn('[triage]', result.message);
+      console.warn('[work]', result.message);
       return;
     }
     this.lastBranchProject = projectId;
@@ -1715,7 +1704,7 @@ class App {
     if (!jira.ok) {
       // In the log as well as on the strip: the message names which ticket and which step, and that is
       // the kind of thing you go looking for an hour later rather than reading as it flashes past.
-      console.warn('[triage]', jira.message);
+      console.warn('[work]', jira.message);
     }
   }
 

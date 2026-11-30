@@ -7,10 +7,9 @@ import { buildPill } from './project-table.js';
 /**
  * Everything the review has to say about one pull request.
  *
- * Its own column for the reason the Triage tab has one: a verdict is worth as much as the reason
- * behind it, and checking that reason used to mean opening the pull request in a browser, which is
- * the trip this tab exists to save. Blocks in a fixed order, so the eye learns where the findings
- * are.
+ * Its own column: a verdict is worth as much as the reason behind it, and checking that reason used
+ * to mean opening the pull request in a browser, which is the trip this tab exists to save. Blocks
+ * in a fixed order, so the eye learns where the findings are.
  *
  * Shown on request since 2026-10-07, from `Read the review` in the row's menu, and closed from its
  * own head. A permanent column was 340px of "not reviewed yet" for most rows.

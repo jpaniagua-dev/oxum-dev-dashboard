@@ -8,10 +8,10 @@ import { findingId } from './review-body.js';
 /**
  * Turns a model answer into a verdict and its findings, and never throws.
  *
- * The rules `parseTriage` established, transplanted, plus one this feature adds because it writes to
- * a third party: **a finding naming a file the pull request does not touch is dropped.** The diff's
- * own file list is the authority, exactly as `asked` is in the triage parse. Without it, a
- * hallucinated path becomes a confident public remark about a file nobody changed.
+ * An answer is untrusted text, read defensively, plus one rule this feature adds because it writes
+ * to a third party: **a finding naming a file the pull request does not touch is dropped.** The
+ * diff's own file list is the authority. Without it, a hallucinated path becomes a confident public
+ * remark about a file nobody changed.
  */
 
 export interface ParsedReview {
@@ -122,8 +122,8 @@ function isObject(value: unknown): boolean {
 /**
  * An unrecognised verdict becomes `unclear`.
  *
- * Which is the one verdict that cannot write. The direction matters more here than in the triage:
- * falling back to `request-changes` would let a garbled answer block a colleague's merge.
+ * Which is the one verdict that cannot write. Falling back to `request-changes` would let a
+ * garbled answer block a colleague's merge.
  */
 function toVerdict(value: unknown): PullVerdict {
   if (typeof value !== 'string') {

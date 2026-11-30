@@ -543,7 +543,10 @@ export const GIT_COMMIT_ACTION_ID = `${RESERVED_ACTION_PREFIX}commit`;
 export const GIT_MERGE_ACTION_ID = `${RESERVED_ACTION_PREFIX}merge`;
 
 /**
- * Action id **prefix** of the tabs where the Triage tab hands tickets to Claude Code.
+ * Action id **prefix** of the tabs where `Work on this` hands tickets to the agent.
+ *
+ * Its spelling outlives the tab that minted it: renaming it would orphan the tabs a running instance
+ * and the restart store still hold, for nothing.
  *
  * A prefix and not an id, unlike the three above, and that is the whole point:
  * `workActionId` appends the tickets so **each handoff gets its own tab**. Reuse is right for a commit
@@ -569,6 +572,20 @@ export const TRIAGE_WORK_ACTION_ID = `${RESERVED_ACTION_PREFIX}triage-work`;
  */
 export function workActionId(issueKeys: readonly string[]): string {
   return `${TRIAGE_WORK_ACTION_ID}:${[...issueKeys].sort().join('-')}`;
+}
+
+/**
+ * Action id **prefix** of the tabs where `Take charge` hands one ticket to the agent.
+ *
+ * Its own prefix and never `workActionId`'s: a second click on the same ticket must bring its own
+ * session forward, not land in a `Work on this` session that a reuse would hand back silently.
+ * Reserved like the others, so the rule `isUnreachable` applies to it is the same.
+ */
+export const TAKE_CHARGE_ACTION_ID = `${RESERVED_ACTION_PREFIX}take-charge`;
+
+/** The tab a ticket taken in charge belongs to: one per ticket, reused while it runs. */
+export function takeChargeActionId(issueKey: string): string {
+  return `${TAKE_CHARGE_ACTION_ID}:${issueKey}`;
 }
 
 /**
@@ -601,8 +618,8 @@ export const WORKTREE_ACTION_ID = `${RESERVED_ACTION_PREFIX}worktree`;
  * How many tickets one batch may hand over at once.
  *
  * A session working twenty tickets in a row is one nobody supervises, which is the opposite of why
- * this lands in a terminal tab at all. The cap is stated rather than silent: the view says how many
- * it is about to send.
+ * this lands in a terminal tab at all. The menus send one ticket; the cap is what the channel holds
+ * to whatever calls it.
  */
 export const WORK_BATCH_LIMIT = 8;
 
@@ -626,53 +643,13 @@ export const ISSUE_KEY_PATTERN = /^[A-Z][A-Z0-9_]*-\d+$/;
 export const REPO_SLUG_PATTERN = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
 /**
- * The only story point values this app will write.
- *
- * A Fibonacci-style scale, because that is what the estimate is asked for in and what a board is
- * planned in; a model handed a free numeric field answers 4, 6 or 7.5 often enough that the value has
- * to be snapped to something a human would have chosen. Anything outside the scale is rounded to the
- * nearest member, and anything that is not a finite positive number is refused outright rather than
- * defaulted: no estimate is an honest state, an invented one is not.
- *
- * 21 is the top on purpose. A ticket estimated above that is one to split, and writing a bigger number
- * would record an estimate nobody intends to plan against.
- */
-export const STORY_POINT_SCALE: readonly number[] = [1, 2, 3, 5, 8, 13, 21];
-
-/**
- * The largest estimate a ticket may carry and still be offered as an unattended run.
- *
- * On `STORY_POINT_SCALE`, and quoted verbatim in the triage prompt: the model has to be judged by the
- * rule it was given, or the app vetoes answers to a question it never asked and the reader watches a
- * flag disappear with nothing saying why. 3 is the prompt's own "a day of work with no unknown"; 5 is
- * where a ticket starts being a feature, and a feature run unattended is a pull request nobody can
- * review in one sitting.
- */
-export const AUTONOMY_MAX_POINTS = 3;
-
-/**
- * What `trimDescription` appends when a ticket's text did not fit the prompt's budget.
- *
- * Here rather than beside the prompt because two modules need it and they are on opposite sides of
- * the main/renderer line: the prompt writes it, and the autonomy guardrail reads it back off the
- * stored ticket to refuse a run judged from an extract. Two copies of the string is a guardrail that
- * stops firing the day somebody rewords the prompt, with no error anywhere.
- */
-export const DESCRIPTION_TRUNCATED_MARK = '[description truncated]';
-
-/**
- * Which of the three handoffs a set of tickets is being sent through.
+ * Which of the two `Work on this` handoffs a set of tickets is being sent through.
  *
  * `ask` is the original gesture: an interactive session on the ticket, which stops and asks whenever
  * the work needs a decision. `plan` is the same session started in the agent's plan mode, with the
- * same skill. `auto` runs the whole thing to an open pull request without stopping, and it is offered
- * only for tickets `canRunUnattended` cleared.
- *
- * On the channel rather than derived in the main process from the stored verdict, deliberately. The
- * guardrails are evaluated where the button is drawn, and re-deriving them behind the click would be
- * a second answer to the same question, free to disagree with the label the reader just pressed.
+ * same skill. Anything else read off the channel is `ask`.
  */
-export type TriageHandoff = 'ask' | 'auto' | 'plan';
+export type TriageHandoff = 'ask' | 'plan';
 
 /* ------------------------------------------------------------------ *
  * GitHub checks
@@ -1236,15 +1213,14 @@ export interface AgentNotReopened {
 /**
  * A sentence the reader wrote about a session, and the only unverified thing on a card.
  *
- * Kept on the session and not in the renderer, unlike the card positions, for one reason: the
- * ticket handoff seeds it, and the handoff happens in the main process. A note held renderer-side
- * would have no home at the moment the only writer that scales is trying to write one.
+ * Kept on the session and not in the renderer, unlike the card positions, for one reason: a rule
+ * seeds it with its prompt, and rules spawn in the main process. A note held renderer-side would
+ * have no home at the moment the only writer that scales is trying to write one.
  *
- * It dies with the session, deliberately. A note keyed on a session id cannot outlive it, and the
- * seeded half comes back on its own: a restart kills the sessions, the next handoff rebuilds the
- * note from `triage.json`. What is genuinely lost is a note typed by hand on a hand-opened shell,
- * which is the accepted cost of not inventing a second, durable key for the same field. An agent
- * session is the exception: it is reopened on its conversation, and its note with it.
+ * It dies with the session, deliberately. A note keyed on a session id cannot outlive it. What is
+ * lost is a note typed by hand on a hand-opened shell, which is the accepted cost of not inventing
+ * a second, durable key for the same field. An agent session is the exception: it is reopened on
+ * its conversation, and its note with it.
  */
 export interface SessionNote {
   readonly text: string;
@@ -1264,7 +1240,10 @@ export interface TerminalSession {
    * `actionId`: anything walking these two fields must treat that pair as valid.
    */
   readonly projectId: ProjectId | null;
-  /** Action that opened this tab. Null for a shell, including a repository shell. */
+  /**
+   * Action that opened this tab. Null for a shell, including a repository shell, except a free agent
+   * tab opened under a reserved id so a second click finds it (`takeChargeActionId`).
+   */
   readonly actionId: string | null;
   /**
    * What kind of thing is running: a long-lived `server`, a one-shot `task`, or null for a shell.
@@ -1469,9 +1448,8 @@ export type StripTab =
  * `projects`. Both times the symptom was silence, and both times a comment warning about it was
  * sitting directly above the chain that was wrong.
  *
- * Adding a tab is now one entry here. The same rule `TRIAGE_VERDICTS` and `TRIGGER_KINDS` already
- * follow: a union that something has to test at runtime needs its members as a value, or the test
- * is a copy that ages.
+ * Adding a tab is now one entry here. The same rule `TRIGGER_KINDS` already follows: a union that
+ * something has to test at runtime needs its members as a value, or the test is a copy that ages.
  *
  * The order is the display order, the same as the buttons in `index.html`. It was the order the
  * tabs were added in until 2026-10-02, when it was rearranged on request to follow the work:
@@ -1532,7 +1510,7 @@ export interface VaultResult {
 }
 
 /**
- * A sprint offered for triage.
+ * A sprint a handed-over ticket can be moved into.
  *
  * Read from the Agile API rather than from an issue's sprint field: that field is a
  * `customfield_xxxxx` whose number differs per site, the same reason story points are not shown in
@@ -1544,218 +1522,6 @@ export interface Sprint {
   /** `active` or `future`. Closed sprints are not offered: there is nothing left to plan in them. */
   readonly state: string;
   readonly boardName: string;
-}
-
-/**
- * What the triage says about one ticket: can it be acted on today.
- *
- * Four, where there were five. `backend` was two facts wearing one label, "the front-end cannot build
- * this because the endpoint does not exist" and "this work belongs to a server", and they pull in
- * opposite directions: the first stops being true the day somebody ships an endpoint, the second never
- * stops being true. A reader sorting on one of them was always sorting on the other by accident. The
- * blocker is now `blocked` with the missing field named in `reason`; the side of the stack moved to
- * `TicketDomain`, its own axis, and a specified server ticket is `ready` like any other.
- *
- * The order is load bearing: it is the sub-tab order, and `firstFilledVerdict` reads it to open on
- * what can be built before what is waiting on somebody.
- */
-export type TriageVerdict = 'ready' | 'needs-decision' | 'unclear' | 'blocked';
-
-export const TRIAGE_VERDICTS: readonly TriageVerdict[] = [
-  'ready',
-  'needs-decision',
-  'unclear',
-  'blocked',
-];
-
-/**
- * Which side of the stack a ticket is on.
- *
- * A second axis and not a fifth verdict, because a verdict answers "can this be acted on today" and a
- * domain never changes with the answer. It also stopped being a way of saying "not for you": the work
- * on both sides is in scope, and what the domain decides now is which workflow an unattended run would
- * follow, front-end getting a dev server and a team announcement where backend gets neither.
- *
- * `unknown` is a member rather than `domain: TicketDomain | null` on purpose. Every lookup here is an
- * exhaustive `Record`, and that exhaustiveness is what turns removing a verdict into a compile error
- * instead of a hunt; `null` would buy a conditional at every site and give it up. It is also the same
- * answer `unclear` already is for a verdict: "this was not classified" is a statement, not a hole.
- * It draws no chip, a chip reading "unknown" being a word read to learn nothing.
- */
-export type TicketDomain = 'front-end' | 'backend' | 'full-stack' | 'unknown';
-
-export const TICKET_DOMAINS: readonly TicketDomain[] = [
-  'front-end',
-  'backend',
-  'full-stack',
-  'unknown',
-];
-
-export interface TriagedTicket {
-  readonly key: string;
-  readonly summary: string;
-  readonly verdict: TriageVerdict;
-  /** Which side of the stack the work is on. `unknown` when the analysis could not tell. */
-  readonly domain: TicketDomain;
-  /**
-   * What the analysis CLAIMED about running this end to end with nobody watching.
-   *
-   * The claim and not the conclusion. The app re-judges it against `canRunUnattended`, whose rules are
-   * ours and change with a version: storing the conclusion would leave a `true` on disk asserting a
-   * rule set that no longer exists, with nothing on screen able to say so. Kept apart, a tightened
-   * guardrail takes effect on the next paint rather than on the next analysis, and the tab can say
-   * which of the two authors refused.
-   */
-  readonly claimsAutonomy: boolean;
-  /** One sentence on why it landed there. Empty when the model gave none. */
-  readonly reason: string;
-  /** The closed question to answer, for `needs-decision`. Empty otherwise. */
-  readonly question: string;
-  /**
-   * What answering the question sets in motion.
-   *
-   * The half that makes a question worth reading: "who does what next" is the difference between a
-   * decision you can take in ten seconds and one you postpone because its consequences are unclear.
-   */
-  readonly next: string;
-  /**
-   * Story points the analysis thinks the ticket is worth, on `STORY_POINT_SCALE`.
-   *
-   * `null` when the model gave none or gave something off the scale, and that is a real answer rather
-   * than a gap to fill with a default: `Work on this` writes this number to Jira, and a fabricated
-   * estimate is a number a human will plan against. Asked of the analysis rather than computed at
-   * click time, because it is the pass that actually read the description.
-   */
-  readonly estimate: number | null;
-  readonly assignee: string;
-  readonly status: string;
-  /**
-   * The ticket's own text, trimmed.
-   *
-   * Kept with the verdict so the overview can show what the analysis was actually reading. Without
-   * it, judging a verdict means opening Jira in a browser, which is the trip this tab exists to
-   * save.
-   */
-  readonly description: string;
-  /**
-   * ISO instant of the run that produced this verdict, or empty in a file written before 5.11.0.
-   *
-   * Per ticket and not only per result, because an incremental run merges what it just classified
-   * with what an earlier run concluded: `TriageResult.analysedAt` then says when the sprint was last
-   * read, which is not when this row's verdict was made. Without this field the bar's "Analysed just
-   * now" would cover ten rows a week old, and a stale verdict reading as a fresh one is the failure
-   * the whole coverage line exists to prevent.
-   */
-  readonly analysedAt: string;
-}
-
-/** The last analysis of one sprint, kept until that sprint is analysed again. */
-export interface TriageResult {
-  readonly sprintId: number;
-  readonly sprintName: string;
-  /** ISO instant, so the view can say how old the answer is. */
-  readonly analysedAt: string;
-  readonly tickets: readonly TriagedTicket[];
-  /** Set when the run failed; the previous result is kept on screen and this explains why. */
-  readonly error: string | null;
-  /**
-   * What the sprint held and the run was not given.
-   *
-   * Counted and shown rather than dropped in silence, the same rule that adds a forgotten ticket back
-   * as `unclear`: a shortened list and a short sprint look identical on screen, and that is exactly
-   * the failure nobody notices.
-   */
-  readonly skipped: TriageSkips;
-}
-
-/** Why a sprint's tickets were left out of a run. Zero on a sprint nobody has started. */
-export interface TriageSkips {
-  /** Already being worked on: `statusCategory` is `indeterminate`. */
-  readonly inProgress: number;
-  /**
-   * Finished: `statusCategory` is `done`.
-   *
-   * Counted rather than silently dropped, like the other two. The sprint search is the Agile API's
-   * `/sprint/{id}/issue`, which takes no status filter and hands back a closed sprint entire, so
-   * without this rule a run paid a model to decide what could be started on tickets that were
-   * already finished.
-   */
-  readonly done: number;
-  /**
-   * Left out by an incremental run because a verdict was already stored for them.
-   *
-   * Always zero after a full run, which is given everything the first rule leaves. Counted and shown
-   * like the other one: an incremental run produces a list that looks exactly like a full one, and
-   * the only thing saying "this run read two tickets, not twelve" is this number.
-   */
-  readonly alreadyAnalysed: number;
-}
-
-/**
- * How much of a sprint a run is asked to read.
- *
- * `full` classifies everything the sprint holds minus what is in progress, and replaces the stored
- * answer. `new` classifies only the tickets no stored verdict covers and **merges** the outcome into
- * the previous one, which is the everyday case: the PO drops three tickets into a running sprint and
- * re-reading the nine already classified costs minutes and tokens for verdicts nobody asked to
- * change.
- *
- * Defined by what is stored rather than by a creation date on purpose. "Added today" and "not yet
- * analysed" only coincide until the first ticket is created before a run and moved into the sprint
- * after it, and a date would silently skip exactly that one; the stored analysis is the only record
- * of what has actually been read.
- */
-export type TriageMode = 'full' | 'new';
-
-/**
- * Where a run has got to.
- *
- * Named after what the reader sees rather than after the protocol: `reading` covers every tool the
- * model uses to open the codebase, and `answering` is the stretch where nothing else will happen
- * until the verdicts land, which is exactly when a silent screen looks broken.
- */
-export type TriagePhase = 'starting' | 'fetching' | 'reading' | 'answering' | 'done';
-
-/**
- * Live state of the running analysis.
- *
- * Deliberately not a percentage. Nothing here knows how long a run takes, and a bar that fills at a
- * pace nobody can predict is a promise the tab cannot keep: what it reports instead is real
- * activity, the file being opened and the time spent, which is what tells a slow run from a stuck
- * one.
- */
-export interface TriageProgress {
-  readonly sprintId: number;
-  readonly phase: TriagePhase;
-  /** Human-facing line, such as `Reading schema.graphql`. */
-  readonly detail: string;
-  /** Tool calls so far. A count that keeps moving is the proof the run is alive. */
-  readonly steps: number;
-  /** ISO instant the run started, so the view can show elapsed time without its own clock. */
-  readonly startedAt: string;
-  /** How many tickets the sprint holds, known as soon as Jira answers. */
-  readonly tickets: number;
-  /** The one ticket being read, when the run was asked for a ticket rather than a sprint. */
-  readonly key?: string;
-}
-
-/** What analysing one ticket alone returns: the state, and the verdict or why there is none. */
-export interface TriageTicketRun {
-  readonly state: TriageState;
-  readonly ticket: TriagedTicket | null;
-  /** Why no verdict was produced; the stored analysis is untouched in that case. */
-  readonly error: string | null;
-}
-
-export interface TriageState {
-  readonly sprints: readonly Sprint[];
-  /** Last analysis per sprint id, surviving restarts. */
-  readonly results: Readonly<Record<string, TriageResult>>;
-  /** Sprint currently being analysed, if any. One at a time: the run is long and costs tokens. */
-  readonly running: number | null;
-  /** Set only while a run is going, cleared when it lands. */
-  readonly progress: TriageProgress | null;
-  readonly error: string | null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -2096,28 +1862,26 @@ export interface AppSettings {
    */
   workspaceRoot: string;
   /**
-   * Model each run is pinned to, or empty for whatever the agent itself is set to.
+   * Model for the interactive ticket sessions (`Work on this`, `Take charge`), or empty for whatever
+   * the agent itself is set to.
    *
-   * Three fields and not one, because these are three different jobs. Classifying twenty tickets is
-   * bulk reading where speed and cost dominate; implementing a ticket wants the strongest model there
-   * is; writing a commit message from a diff is short, frequent and cheap. A single setting would be
-   * wrong for two of the three, and the run that suffers most is the one nobody can intervene in.
+   * One field per job, because the jobs differ: implementing a ticket wants the strongest model there
+   * is, writing a commit message from a diff is short, frequent and cheap, and a review is bulk
+   * reading with a consequence at the end. A single setting would be wrong for two of the three.
    *
    * `--model` is *not* passed at all when the value is empty: the CLI rejects a blank model, so the
    * default has to be the absence of the flag rather than an empty one. Values are validated against
-   * `MODEL_PATTERN`, since one of the three reaches a shell.
+   * `MODEL_PATTERN`, since this one reaches a shell.
    */
-  agentAnalysisModel: string;
-  /** Model for the `Work on this` handoff, the one run that is interactive. */
   agentWorkModel: string;
   /** Model for `Generate` in the Git tab's commit form. */
   agentCommitModel: string;
   /**
    * Model for the pull request review.
    *
-   * Its own, like the other three, because it is its own job: reading a patch against a written
-   * standard is bulk reading like a triage, but with a consequence at the end, and it is the run
-   * nobody can interrupt halfway through to correct.
+   * Its own, like the other two, because it is its own job: reading a patch against a written
+   * standard is bulk reading with a consequence at the end, and it is the run nobody can interrupt
+   * halfway through to correct.
    */
   agentReviewModel: string;
   /**
@@ -2162,9 +1926,11 @@ export interface AppSettings {
    *
    * Empty means the built-in prompt, which needs nothing installed. An install that has skills by
    * those names gets them filled in once, on the first launch that knows these keys.
+   * `handoffTakeCharge` is the skill `Take charge` names, `/<skill> <KEY>`; it has no old name to
+   * fill it from, so it starts empty.
    */
   handoffAsk: string;
-  handoffAuto: string;
+  handoffTakeCharge: string;
   handoffFeedback: string;
   /**
    * Master switch for writing to GitHub, off by default.
@@ -2542,24 +2308,30 @@ export const IpcChannel = {
    */
   JiraBranch: 'jira:branch',
   /**
-   * invoke: (projectId, issueKeys[]) => { terminalId, result }
+   * invoke: (projectId, issueKeys[], handoff) => { terminalId, result }
    *
-   * Opens an interactive Claude Code session in a terminal tab, seeded with `/ticket <KEY>` for one
-   * ticket or with the list for a whole batch. The keys are validated in the main process against
-   * `ISSUE_KEY_PATTERN`, like the branch channel: the renderer names tickets, never a command line.
+   * `Work on this`: opens an interactive agent session in a terminal tab, seeded with `/ticket <KEY>`
+   * for one ticket or with the list for a whole batch. The keys are validated in the main process
+   * against `ISSUE_KEY_PATTERN`, like the branch channel: the renderer names tickets, never a command
+   * line. The channel's name predates the tab that is gone; renaming it buys nothing.
    */
   TriageWork: 'triage:work',
   /**
+   * invoke: (issueKey) => { terminalId, result }
+   *
+   * `Take charge`: opens an interactive agent session on one ticket, in the workspace root and tied
+   * to no project, which decides on its own whether to do it or to ask. The key alone travels and is
+   * validated in the main process, which builds the command.
+   */
+  TakeCharge: 'ticket:take-charge',
+  /**
    * invoke: (issueKeys[]) => GitResult
    *
-   * Records a handoff on the Jira board: active sprint, assigned to the token's account, story points
-   * from the stored analysis, then in progress. A **separate** channel from `TriageWork` on purpose,
-   * and called after it: four writes per ticket over the network is seconds for a batch, and folded
-   * into the handoff they would delay the moment the tab comes forward. That tab holds an agent that
-   * asks questions, and one waiting behind the current tab is one nobody answers.
-   *
-   * Keys only, like every other Jira channel. The estimate is looked up in `triage.json` by the main
-   * process rather than travelling, so it is always the current one.
+   * Records a handoff on the Jira board: active sprint, assigned to the token's account, then in
+   * progress. A **separate** channel from `TriageWork` on purpose, and called after it: three writes
+   * per ticket over the network is seconds for a batch, and folded into the handoff they would delay
+   * the moment the tab comes forward. That tab holds an agent that asks questions, and one waiting
+   * behind the current tab is one nobody answers.
    */
   /** invoke: () => AgentOpenResult, opens the configured coding agent in a tab of its own */
   AgentOpen: 'agent:open',
@@ -2594,38 +2366,6 @@ export const IpcChannel = {
   DecisionDismiss: 'decisions:dismiss',
   /** on: (state: DecisionsState) => void, pushed whenever the folder's open cards change */
   DecisionsChanged: 'decisions:changed',
-  /** on: (state: TriageState) => void, pushed when the sprint list, a result or the running flag moves */
-  TriageChanged: 'triage:changed',
-  /** invoke: () => TriageState, re-reads the sprints from Jira and returns the stored results */
-  TriageRefresh: 'triage:refresh',
-  /**
-   * invoke: (sprintId, mode: TriageMode) => TriageState
-   *
-   * Fetches the sprint's issues, hands them to a headless Claude Code run for classification, and
-   * stores the verdicts. The previous result stays on screen for the whole run and is only replaced
-   * when a new one lands, which is the point of storing it at all.
-   *
-   * A run reads the whole sprint, minus what is already in progress. It took a scope until 5.8.1;
-   * see the note in `AGENTS.md` for why that went. `mode` is not that scope coming back: `new` does
-   * not narrow what the tab is about, it skips the tickets whose verdict is already on disk and adds
-   * its own to them, so the list after the run is a superset of the list before it.
-   */
-  TriageAnalyse: 'triage:analyse',
-  /**
-   * invoke: (issueKey) => TriageTicketRun
-   *
-   * Analyses one ticket alone, from the Tickets tab, and merges its verdict into its sprint's stored
-   * result. Same run, prompt and model as a sprint analysis, and the same one-at-a-time rule.
-   */
-  TriageAnalyseTicket: 'triage:analyse-ticket',
-  /**
-   * invoke: (sprintId, issueKey) => TriageState
-   *
-   * Drops one ticket from a stored analysis. Local to `triage.json` and to nothing else: the ticket
-   * itself is untouched, and the next run on that sprint brings the row back. What it removes is a
-   * line from a worklist somebody has already dealt with.
-   */
-  TriageDismiss: 'triage:dismiss',
   /**
    * on: (notice: GitNotice) => void
    *
@@ -2850,30 +2590,18 @@ export interface RendererApi {
 
   refreshJira(): Promise<JiraState>;
   onJiraChanged(listener: (state: JiraState) => void): () => void;
-  refreshTriage(): Promise<TriageState>;
   workOnTickets(
     projectId: ProjectId,
     issueKeys: string[],
     handoff: TriageHandoff,
   ): Promise<{ terminalId: TerminalId | null; result: GitResult }>;
+  /** Hands one ticket to an agent that decides what to do with it. Brings its tab back if open. */
+  takeCharge(issueKey: string): Promise<{ terminalId: TerminalId | null; result: GitResult }>;
   startInJira(issueKeys: string[]): Promise<GitResult>;
   /** Treats the review feedback on the pull request an unattended run opened, by hand. */
   runFeedbackPass(ticketKey: string): Promise<{ terminalId: TerminalId | null; result: GitResult }>;
   refreshAutoRuns(): Promise<AutoRunRecord[]>;
   onAutoRunsChanged(listener: (records: AutoRunRecord[]) => void): () => void;
-  /**
-   * Runs the analysis on one sprint.
-   *
-   * `full` re-reads everything and replaces the stored answer; `new` reads only what no stored verdict
-   * covers and merges. The mode travels with the click, like the sprint id: it decides what the run is
-   * given, so the button and the run have to agree about it by construction.
-   */
-  analyseSprint(sprintId: number, mode: TriageMode): Promise<TriageState>;
-  /** Analyses one ticket alone and merges its verdict into its sprint. Writes nothing to Jira. */
-  analyseTicket(issueKey: string): Promise<TriageTicketRun>;
-  /** Drops one row from a stored analysis. Touches `triage.json` and nothing in Jira. */
-  dismissTriageTicket(sprintId: number, issueKey: string): Promise<TriageState>;
-  onTriageChanged(listener: (state: TriageState) => void): () => void;
   /**
    * Saves the Jira connection.
    *

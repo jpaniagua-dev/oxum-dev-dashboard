@@ -116,11 +116,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   worktreeHelper: '',
   worktreesRoot: '',
   handoffAsk: '',
-  handoffAuto: '',
+  handoffTakeCharge: '',
   handoffFeedback: '',
   // Empty means "whatever Claude Code itself is set to", for all three. A default named here would be
   // this app deciding which model a user's own CLI runs on, which is not its call to make.
-  agentAnalysisModel: '',
   agentWorkModel: '',
   agentCommitModel: '',
   agentReviewModel: '',
@@ -180,17 +179,16 @@ export class SettingsStore {
 }
 
 /** The skills the handoffs named before they became settings, and the setting each one fills. */
-const HANDOFF_SKILLS: readonly { key: 'handoffAsk' | 'handoffAuto' | 'handoffFeedback'; skill: string }[] = [
+const HANDOFF_SKILLS: readonly { key: 'handoffAsk' | 'handoffFeedback'; skill: string }[] = [
   { key: 'handoffAsk', skill: 'ticket' },
-  { key: 'handoffAuto', skill: 'ticket-auto' },
   { key: 'handoffFeedback', skill: 'pr-feedback' },
 ];
 
 /**
  * Fills the handoff skills once, for an install that used them before they were settings.
  *
- * Every handoff named `/ticket`, `/ticket-auto` or `/pr-feedback` until these keys existed. A
- * settings file written before them has none of the three, and an install that has the skills on
+ * Every handoff named `/ticket` or `/pr-feedback` until these keys existed. A settings file
+ * written before them has neither, and an install that has the skills on
  * disk keeps naming them; one without gets the built-in prompts. Only a missing key is filled: an
  * empty one was chosen in the settings and stays empty.
  */
@@ -326,14 +324,13 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     // settings form is where a typo is shown; this is the guard that holds when the file is edited by
     // hand.
     /*
-     * The four models, and the old `claude*` spelling read as a fallback.
+     * The three models, and the old `claude*` spelling read as a fallback.
      *
      * The keys were renamed when the app stopped being tied to one agent, and a settings file
      * written before that rename is the normal case rather than the exception: the alternative is a
-     * user whose four pinned models silently become empty on the update that renamed them. Read
-     * once, written back under the new name on the next save, and the old key is then ignored.
+     * user whose pinned models silently become empty on the update that renamed them. Read once,
+     * written back under the new name on the next save, and the old key is then ignored.
      */
-    agentAnalysisModel: asModel(input.agentAnalysisModel ?? input.claudeAnalysisModel),
     agentWorkModel: asModel(input.agentWorkModel ?? input.claudeWorkModel),
     agentCommitModel: asModel(input.agentCommitModel ?? input.claudeCommitModel),
     agentReviewModel: asModel(input.agentReviewModel ?? input.claudeReviewModel),
@@ -347,7 +344,10 @@ export function sanitizeSettings(raw: unknown): AppSettings {
     worktreeHelper: typeof input.worktreeHelper === 'string' ? input.worktreeHelper.trim() : '',
     worktreesRoot: typeof input.worktreesRoot === 'string' ? input.worktreesRoot.trim() : '',
     handoffAsk: typeof input.handoffAsk === 'string' ? input.handoffAsk.trim() : '',
-    handoffAuto: typeof input.handoffAuto === 'string' ? input.handoffAuto.trim() : '',
+    // Not read from `handoffAuto`, the key it replaced: that one named a skill for a run that no
+    // longer exists, and carrying it over would hand tickets to it.
+    handoffTakeCharge:
+      typeof input.handoffTakeCharge === 'string' ? input.handoffTakeCharge.trim() : '',
     handoffFeedback: typeof input.handoffFeedback === 'string' ? input.handoffFeedback.trim() : '',
     // Anything but an explicit `true` is off. A file hand-edited to `"yes"` must not turn on
     // the one setting that lets this app write to somebody else's pull request.

@@ -20,7 +20,7 @@ import { AppPaths } from '../store/paths.js';
  * and followed again, while the pull request keeps its identity. The stored fact is about the pull
  * request, so it is filed under the pull request's name.
  *
- * Read back defensively key by key, like `triage.json`, and that matters more here: a row carries
+ * Read back defensively key by key, and that matters here: a row carries
  * what was posted publicly, so a half-read one would either hide a review that exists or claim one
  * that does not.
  */
@@ -86,8 +86,8 @@ export class PullReviewStore {
    * Local to this file: the pull request is untouched, and anything already posted stays posted,
    * which is the honest half. Reviewing it again brings the row back.
    *
-   * The **run record is kept** when its last review goes, the same rule that keeps an empty triage
-   * result: `ranAt` is what says a repository was looked at, and dropping it would make one you
+   * The **run record is kept** when its last review goes: `ranAt` is what says a repository was
+   * looked at, and dropping it would make one you
    * cleared look like one nobody ever ran.
    */
   remove(slug: string, number: number): boolean {

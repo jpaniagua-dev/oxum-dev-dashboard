@@ -215,7 +215,7 @@ describe('the conversation on the command line', () => {
     expect(buildPlanCommand(CLAUDE_CODE_PROFILE, '', session)).toBe(
       `claude --permission-mode plan --allow-dangerously-skip-permissions ${session}`,
     );
-    expect(buildWorkCommand(['PROJ-1'], 'web-app', '', CLAUDE_CODE_PROFILE, 'ask', { skill: '/ticket', notes: '' }, session)).toBe(
+    expect(buildWorkCommand(['PROJ-1'], 'web-app', '', CLAUDE_CODE_PROFILE, 'ask', { skill: '/ticket' }, session)).toBe(
       `claude --dangerously-skip-permissions ${session} "/ticket PROJ-1 in the web-app repository"`,
     );
   });
@@ -286,7 +286,7 @@ describe('the session name on the command line', () => {
         '',
         CLAUDE_CODE_PROFILE,
         'plan',
-        { skill: '/ticket', notes: '' },
+        { skill: '/ticket' },
         args,
       ),
     ).toBe(
@@ -338,5 +338,52 @@ describe('the session name on the command line', () => {
     expect(lines[0]).toContain(`--resume ${ID_A} --name "Fiscal year dropdown"`);
     expect(lines[1]).toContain(`--resume ${ID_B}`);
     expect(lines[1]).not.toContain('--name');
+  });
+
+  it('keeps the action id of a free agent tab, and drops the one whose project has left', () => {
+    // A ticket taken in charge is a free tab keyed on its ticket: losing the id at a restart would let
+    // a second click start a second agent on it. A handoff whose project is gone becomes a free tab,
+    // and its id would name a project nothing can resolve.
+    const profile = { ...CLAUDE_CODE_PROFILE, interactive: 'agent {model}', planArgs: '' };
+    const records = agentRecordsFrom(
+      [
+        session('shell-1', {
+          title: 'PROJ-1: Fix the date picker',
+          actionId: 'git:take-charge:PROJ-1',
+          agent: agent(ID_A),
+          cwd: tmpdir(),
+        }),
+        session('project-1', {
+          kind: 'project',
+          projectId: 'gone',
+          actionId: 'git:triage-work:PROJ-2',
+          agent: agent(ID_B),
+          cwd: tmpdir(),
+        }),
+      ],
+      [],
+    );
+    const restoreAgent = vi.fn<TerminalManager['restoreAgent']>(() => 'restored');
+    const shell = {
+      id: 'git-bash',
+      label: 'Git Bash',
+      file: 'bash.exe',
+      args: [],
+      cwd: 'C:/work',
+      detected: true,
+    };
+    restoreAgentSessions({
+      records,
+      terminals: { restoreAgent },
+      profile,
+      shells: [shell],
+      defaultShell: shell,
+      projects: [],
+      size: { cols: 80, rows: 24 },
+    });
+    const calls = restoreAgent.mock.calls.map(([call]) => call);
+    expect(calls[0]).toMatchObject({ project: null, actionId: 'git:take-charge:PROJ-1' });
+    expect(calls[0]?.args.join(' ')).toContain('--name "PROJ-1: Fix the date picker"');
+    expect(calls[1]).toMatchObject({ project: null, actionId: null });
   });
 });

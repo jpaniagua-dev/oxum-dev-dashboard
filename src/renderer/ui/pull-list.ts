@@ -161,7 +161,7 @@ export function renderPullList(
     row.addEventListener('click', () => actions.onSelect(repo.projectId));
 
     /*
-     * The pair of run buttons, on the row, exactly as the Triage tab puts them on a sprint.
+     * The pair of run buttons, on the row.
      *
      * Both are always drawn, including on a repository nobody has reviewed where they do the same
      * thing: a button that appeared once a result existed would shift the other one sideways between
@@ -231,8 +231,7 @@ export function renderPullList(
  * The line between the sub-tabs and the list: what a run is doing, or what the last one left out.
  *
  * Never both. The coverage counts describe the **previous** run, and putting them beside a live
- * status invites reading them as the one being produced, which is the rule the Triage bar already
- * states.
+ * status invites reading them as the one being produced.
  */
 function renderBar(
   host: HTMLElement,

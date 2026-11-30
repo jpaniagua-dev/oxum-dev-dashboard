@@ -31,9 +31,9 @@ runs; nothing is fatal.
 | --- | --- | --- |
 | **git** on `PATH` | the Projects columns, the Git and Worktrees tabs | rows read `?` |
 | **`gh`**, signed in with `gh auth login` | checks, workflows, the Pull requests tab | those columns read `?`, the tab stays empty |
-| **Claude Code**, signed in | Triage, Work on this, commit messages, reviews, Extensions | the run says what failed and names the command |
+| **Claude Code**, signed in | Work on this, Take charge, commit messages, reviews, Extensions | the run says what failed and names the command |
 | **Git Bash** (optional) | actions and shells that need bash | those print `command not found` in their tab |
-| **A Jira API token** (optional) | Jira issues in Tickets, the Triage tab | Tickets shows your local tickets only |
+| **A Jira API token** (optional) | Jira issues in Tickets | Tickets shows your local tickets only |
 
 A Jira API token is created at <https://id.atlassian.com/manage-profile/security/api-tokens>.
 

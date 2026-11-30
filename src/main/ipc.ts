@@ -10,6 +10,7 @@ import {
   ISSUE_KEY_PATTERN,
   RESERVED_ACTION_PREFIX,
   REPO_SLUG_PATTERN,
+  takeChargeActionId,
   workActionId,
   WORK_BATCH_LIMIT,
   WORKTREE_ACTION_ID,
@@ -36,8 +37,6 @@ import {
   type JiraState,
   type AutoRunRecord,
   type TriageHandoff,
-  type TriageState,
-  type TriageTicketRun,
   type ProjectValidation,
   type PullReviewState,
   type PullReviewTarget,
@@ -82,7 +81,7 @@ import { readTagWorkflows, workflowsForTag } from './git/tag-workflows.js';
 import { sanitizeColumns } from '@shared/terminal-groups.js';
 import { generateCommitMessage } from './git/generate-commit.js';
 import { branchNameFor } from '@shared/branch-name.js';
-import { readGitState, readRemoteSlug } from './git/git-service.js';
+import { readGitState } from './git/git-service.js';
 import { readRepoWorktrees } from './git/git-worktrees.js';
 import { GIT_PTY_FILE } from './git/run-git.js';
 import { readAllWorktrees } from './git/git-worktrees.js';
@@ -101,13 +100,14 @@ import type { JiraMonitor } from './jira/jira-monitor.js';
 import {
   applyTransition,
   assignIssue,
+  listSprints,
   readMyAccountId,
   readTransitions,
   type JiraCredentials,
 } from './jira/jira-service.js';
 import {
   describeStart,
-  readStartContext,
+  startContext,
   startIssue,
   type StartReport,
 } from './jira/jira-start.js';
@@ -120,12 +120,13 @@ import { AGENT_TEST_TIMEOUT_MS, runAgent } from './agent/run-agent.js';
 import { findFreePort, withPort } from './projects/free-port.js';
 import type { PullReviewService } from './review/review-service.js';
 import type { AutoRunRecords } from './autorun/auto-run-store.js';
-import type { TriageService } from './triage/triage-service.js';
 import {
   buildInteractiveCommand,
+  buildTakeChargeCommand,
   buildWorkCommand,
   launchArgs,
   resolveWorkspaceRoot,
+  takeChargeTabTitle,
   workTabTitle,
 } from './triage/work-command.js';
 import {
@@ -139,7 +140,6 @@ import { resolveBashProfile, resolveDefaultProfile } from './terminal/shell-prof
 import { resolveShellCommand, type TerminalManager } from './terminal/terminal-manager.js';
 import { slashCommandEnvironment } from './terminal/terminal-environment.js';
 import type { ThemeController } from './theme.js';
-import { noteFromTicket } from '@shared/session-note.js';
 import type { AutomationRule } from '@shared/automation.js';
 import type { AutomationState } from '@shared/contracts.js';
 import { parseRule } from './automation/automation-store.js';
@@ -216,7 +216,6 @@ export interface IpcDependencies {
   /** Writes the time tracking password to its encrypted file. Never reads it back towards the renderer. */
   readonly saveTipeePassword: (password: string) => Promise<{ ok: boolean; message: string }>;
   readonly hasTipeePassword: () => Promise<boolean>;
-  readonly triage: () => TriageService;
   readonly automations: () => AutomationState;
   readonly saveAutomationRules: (rules: readonly AutomationRule[]) => Promise<AutomationState>;
   readonly forgetAutomation: (ruleId: string, targetId: string | null) => Promise<AutomationState>;
@@ -233,8 +232,6 @@ export interface IpcDependencies {
   readonly editors: () => EditorWindows;
   readonly panelEditor: () => PanelEditor;
   readonly localTickets: () => LocalTicketStore;
-  /** The triage file, named in the built-in handoff prompt so a session can read the notes. */
-  readonly triageFile: string;
   /** The last update check's answer. */
   readonly update: () => UpdateNotice | null;
   readonly pullReview: () => PullReviewService;
@@ -297,6 +294,11 @@ export interface IpcDependencies {
  * privileged capability of its own.
  */
 export function registerIpcHandlers(deps: IpcDependencies): void {
+  /** A ticket's summary as the last Jira poll saw it, or empty: the handoffs' tab titles. */
+  const polledSummary = (key: string): string =>
+    deps.jira().state().views.flatMap((view) => view.issues).find((issue) => issue.key === key)
+      ?.summary ?? '';
+
   ipcMain.handle(IpcChannel.Bootstrap, async (): Promise<BootstrapState> => ({
     projects: [...deps.projects()],
     settings: deps.settings.get(),
@@ -618,61 +620,6 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
 
   ipcMain.handle(IpcChannel.TipeeHasPassword, async (): Promise<boolean> => deps.hasTipeePassword());
-
-  /* --------------------------------------------------------------- triage */
-
-  ipcMain.handle(IpcChannel.TriageRefresh, async (): Promise<TriageState> => deps.triage().refresh());
-
-  /*
-   * The sprint id arrives from the renderer and is coerced here rather than trusted: it ends up in a
-   * Jira path, and the service also matches it against the sprint list before doing anything.
-   *
-   * The mode is narrowed the same way, and anything unrecognised becomes `full`. That default is the
-   * safe one of the two: a full run re-reads tickets that already had a verdict, which costs minutes,
-   * whereas an unintended `new` would silently leave tickets unclassified and look like a sprint that
-   * holds fewer than it does.
-   */
-  ipcMain.handle(
-    IpcChannel.TriageAnalyse,
-    async (_event, sprintId: unknown, mode: unknown): Promise<TriageState> => {
-      const id = Number(sprintId);
-      if (!Number.isInteger(id)) {
-        return deps.triage().state();
-      }
-      return deps.triage().analyse(id, mode === 'new' ? 'new' : 'full');
-    },
-  );
-
-  // One ticket from the Tickets tab. The key goes into a Jira URL, hence the pattern before anything.
-  ipcMain.handle(
-    IpcChannel.TriageAnalyseTicket,
-    async (_event, issueKey: unknown): Promise<TriageTicketRun> => {
-      const key = typeof issueKey === 'string' ? issueKey.trim().toUpperCase() : '';
-      if (!ISSUE_KEY_PATTERN.test(key)) {
-        return { state: deps.triage().state(), ticket: null, error: 'Not a ticket key' };
-      }
-      return deps.triage().analyseTicket(key);
-    },
-  );
-
-  /*
-   * Drops one row from a stored analysis.
-   *
-   * The key is validated like every other one that reaches this process, even though it never leaves
-   * it: this one is only ever compared against what is on disk, and the pattern costs nothing next to
-   * being the single place a key is not checked.
-   */
-  ipcMain.handle(
-    IpcChannel.TriageDismiss,
-    async (_event, sprintId: unknown, issueKey: unknown): Promise<TriageState> => {
-      const id = Number(sprintId);
-      const key = typeof issueKey === 'string' ? issueKey.trim().toUpperCase() : '';
-      if (!Number.isInteger(id) || !ISSUE_KEY_PATTERN.test(key)) {
-        return deps.triage().state();
-      }
-      return deps.triage().dismiss(id, key);
-    },
-  );
 
   /* ------------------------------------------------------------------ git */
 
@@ -1230,16 +1177,14 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   );
 
   /*
-   * Hands one or more triaged tickets to an interactive Claude Code session, in a terminal tab.
+   * `Work on this`: hands one or more tickets to an interactive agent session, in a terminal tab.
    *
-   * A tab and not a headless run, unlike the analysis: triage only reads, whereas working a ticket
-   * writes files, runs tests and opens a pull request. A long writer with no visible output is
-   * exactly what the "every action ends in a tab" rule exists to prevent, and in a tab it can be
-   * watched, answered and killed.
+   * A tab and not a headless run: working a ticket writes files, runs tests and opens a pull request.
+   * A long writer with no visible output is exactly what the "every action ends in a tab" rule exists
+   * to prevent, and in a tab it can be watched, answered and killed.
    *
-   * Only the keys and the repository name travel. The verdict, the reason and the question stay in
-   * `triage.json`, where the session goes and reads them itself: a copy pushed through a shell
-   * argument would be fragile to quote and stale from the moment it was made.
+   * Only the keys and the repository name travel. The ticket itself is read by the session: a copy
+   * pushed through a shell argument would be fragile to quote and stale from the moment it was made.
    *
    * The default shell profile is enough here, where the branch channel insists on an interactive
    * bash: `dev` is a `.bashrc` alias and needs one, `claude.exe` is a real executable that any pty
@@ -1273,10 +1218,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       }
 
       const cwd = resolveWorkspaceRoot(settings.workspaceRoot, project.path);
-      // Anything that is not literally `auto` is the asking handoff. The unattended run is the one that
-      // publishes without a human, so it is opted into by an exact word and never by a value that
-      // merely failed to be something else.
-      const mode: TriageHandoff = handoff === 'auto' ? 'auto' : handoff === 'plan' ? 'plan' : 'ask';
+      const mode: TriageHandoff = handoff === 'plan' ? 'plan' : 'ask';
       if (mode === 'plan' && settings.agentProfile.planArgs.trim().length === 0) {
         return {
           terminalId: null,
@@ -1286,16 +1228,10 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
           },
         };
       }
-      // The summary is read here, from the board the app last polled and then from the analysis, so
-      // the channel keeps carrying keys and nothing else.
+      // The summary is read here, from the board the app last polled, so the channel keeps carrying
+      // keys and nothing else.
       const only = keys.length === 1 ? keys[0] : undefined;
-      const summary =
-        only === undefined
-          ? ''
-          : (deps.jira().state().views.flatMap((view) => view.issues).find((issue) => issue.key === only)
-              ?.summary ??
-            deps.triage().ticketFor(only)?.summary ??
-            '');
+      const summary = only === undefined ? '' : polledSummary(only);
       const title = workTabTitle(project.label, keys, summary);
       // A conversation the app names, so this session can be reopened on it after a restart.
       let conversation: PreparedConversation | null;
@@ -1311,14 +1247,8 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         settings.agentWorkModel,
         settings.agentProfile,
         mode,
-        {
-          // Plan mode is the asking handoff started differently, so it names the same skill.
-          skill: mode === 'auto' ? settings.handoffAuto : settings.handoffAsk,
-          // The Tickets tab hands over tickets the triage never read: no notes to point at.
-          notes: keys.every((key) => deps.triage().ticketFor(key) !== undefined)
-            ? deps.triageFile
-            : '',
-        },
+        // Plan mode is the asking handoff started differently, so it names the same skill.
+        { skill: settings.handoffAsk },
         launchArgs(conversation?.args, settings.agentProfile, title),
       );
       const resolved = resolveShellCommand(profile, command);
@@ -1346,63 +1276,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
             ? { unresumable: true }
             : { conversation: conversation.conversation }),
         },
-        /*
-         * The session is born saying what it was sent to do, and this is what makes notes worth
-         * having at all.
-         *
-         * A note the reader has to type is a note written on the handful of sessions they happened
-         * to think about, and it is the other ninety that make a board unreadable. The text comes
-         * from `triage.json` rather than from the channel, the same door `estimateFor` uses: the
-         * analysis is on disk and any part of the app may go and read the current one.
-         *
-         * A batch gets no note. `noteFromTicket` describes ONE ticket, and eight of them in a box
-         * three lines tall would be a note that says less than the tab title beside it already
-         * does.
-         */
-        note:
-          keys.length === 1 && keys[0] !== undefined
-            ? noteFromTicket(deps.triage().ticketFor(keys[0]), basename(project.path))
-            : null,
       });
-
-      /*
-       * An unattended run is remembered, an asking one is not.
-       *
-       * Only the first opens a pull request nobody will be watching, which is the thing the record
-       * exists to follow. The branch and the number are deliberately absent here: the skill invents
-       * the branch and GitHub mints the number, so both are learned later from the pull request poll
-       * rather than guessed now. An existing record is left alone, a second handoff on one ticket
-       * being a retry rather than a new run.
-       */
-      if (mode === 'auto' && terminalId !== null) {
-        const slug = await readRemoteSlug(project.path);
-        let added = false;
-        for (const key of keys) {
-          if (deps.autoRuns().get(key) === undefined) {
-            deps.autoRuns().set({
-              ticketKey: key,
-              projectId: project.id,
-              slug: slug ?? '',
-              branch: '',
-              port: null,
-              prNumber: null,
-              prMatchedAt: null,
-              feedbackPhase: 'watching',
-              lastSeenCommentId: 0,
-              mergedAt: null,
-              feedbackStartedAt: null,
-              feedbackFinishedAt: null,
-              pendingCount: 0,
-              notice: null,
-              lastRefusal: null,
-            });
-            added = true;
-          }
-        }
-        if (added) {
-          await deps.autoRuns().write();
-        }
-      }
 
       return {
         terminalId,
@@ -1413,28 +1287,97 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
                 ok: true,
                 message: `${keys.join(', ')} handed to ${settings.agentProfile.label} in ${
                   project.label
-                }${mode === 'auto' ? ', unattended' : mode === 'plan' ? ', in plan mode' : ''}`,
+                }${mode === 'plan' ? ', in plan mode' : ''}`,
               },
       };
     },
   );
 
   /*
-   * Records a handoff on the board: active sprint, assigned to you, estimated, in progress.
+   * `Take charge`: hands one ticket to an agent that decides on its own what to do with it.
    *
-   * Its own channel, called by the renderer **after** the tab is open and focused. Four writes per
-   * ticket over the network is seconds for a batch of eight, and folded into `TriageWork` they would
-   * delay the moment the tab comes forward, which the tab's own note forbids: it holds an agent that
-   * asks questions, and one waiting behind the current tab is one nobody answers.
+   * No project is asked for, unlike `Work on this`: the session starts in the workspace root and the
+   * agent finds the repository itself, which is why the tab is a free agent tab rather than a
+   * project's. The key keys the tab, so a second click on a ticket whose session still runs brings
+   * that session forward instead of starting a second agent on it.
    *
-   * Jira not being configured is reported in a sentence rather than as an error. The session is the
-   * deliverable and this app works for someone who never entered a token, so `ok` is about whether the
-   * bookkeeping ran, never about whether the handoff succeeded.
-   *
-   * The estimate is looked up in `triage.json` per key rather than travelling on the channel, which is
-   * what keeps this carrying nothing but issue keys while still writing a number somebody will plan
-   * against: the value was produced by the pass that read the description, not invented at click time.
+   * The renderer sends the key alone; the command is built here from the settings.
    */
+  ipcMain.handle(
+    IpcChannel.TakeCharge,
+    async (
+      _event,
+      issueKey: unknown,
+    ): Promise<{ terminalId: TerminalId | null; result: GitResult }> => {
+      const key = typeof issueKey === 'string' ? issueKey.trim().toUpperCase() : '';
+      if (!ISSUE_KEY_PATTERN.test(key)) {
+        return { terminalId: null, result: { ok: false, message: 'No valid issue key' } };
+      }
+      const settings = deps.settings.get();
+      const profile = resolveDefaultProfile(deps.profiles(), settings.defaultShellProfileId);
+      if (profile === undefined) {
+        return { terminalId: null, result: { ok: false, message: 'No shell profile available' } };
+      }
+      if (settings.agentProfile.interactive.trim().length === 0) {
+        return {
+          terminalId: null,
+          result: { ok: false, message: 'The agent profile has no interactive command' },
+        };
+      }
+
+      // Asked before the conversation is prepared, which for Codex starts a thread nobody would use.
+      const actionId = takeChargeActionId(key);
+      const open = deps.terminals.runningFreeAgent(actionId);
+      if (open !== null) {
+        return { terminalId: open, result: { ok: true, message: `${key} is already in its tab` } };
+      }
+
+      const cwd = resolveWorkspaceRoot(settings.workspaceRoot, runFolder(settings.projectsRoot));
+      const title = takeChargeTabTitle(key, polledSummary(key));
+      let conversation: PreparedConversation | null;
+      try {
+        conversation = await prepareConversation(settings.agentProfile, false, cwd,
+          settings.agentWorkModel, title);
+      } catch (error) {
+        return { terminalId: null, result: { ok: false, message: `Could not prepare the agent session: ${String(error)}` } };
+      }
+      const command = buildTakeChargeCommand(
+        key,
+        settings.handoffTakeCharge,
+        settings.agentWorkModel,
+        settings.agentProfile,
+        launchArgs(conversation?.args, settings.agentProfile, title),
+      );
+      const resolved = resolveShellCommand(profile, command);
+      const terminalId = deps.terminals.openAgent({
+        title,
+        file: resolved.file,
+        args: resolved.args,
+        cwd,
+        size: deps.terminalSize(),
+        profileId: profile.id,
+        actionId,
+        env: slashCommandEnvironment(command, process.env),
+        agent: {
+          label: settings.agentProfile.label,
+          model: settings.agentWorkModel,
+          instructionFile: settings.agentProfile.instructionFile,
+          startedAt: new Date().toISOString(),
+          ...(conversation === null
+            ? { unresumable: true }
+            : { conversation: conversation.conversation }),
+        },
+      });
+      return {
+        terminalId,
+        result:
+          terminalId === null
+            ? { ok: false, message: 'Could not open the tab' }
+            : { ok: true, message: `${key} handed to ${settings.agentProfile.label}` },
+      };
+    },
+  );
+
   /**
    * Starts a feedback pass by hand.
    *
@@ -1458,6 +1401,18 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
 
   ipcMain.handle(IpcChannel.AutoRunsRefresh, (): AutoRunRecord[] => deps.autoRuns().all());
 
+  /*
+   * Records a handoff on the board: active sprint, assigned to you, in progress.
+   *
+   * Its own channel, called by the renderer **after** the tab is open and focused. Three writes per
+   * ticket over the network is seconds for a batch of eight, and folded into `TriageWork` they would
+   * delay the moment the tab comes forward, which the tab's own note forbids: it holds an agent that
+   * asks questions, and one waiting behind the current tab is one nobody answers.
+   *
+   * Jira not being configured is reported in a sentence rather than as an error. The session is the
+   * deliverable and this app works for someone who never entered a token, so `ok` is about whether the
+   * bookkeeping ran, never about whether the handoff succeeded.
+   */
   ipcMain.handle(
     IpcChannel.TriageStartInJira,
     async (_event, issueKeys: unknown): Promise<GitResult> => {
@@ -1478,11 +1433,13 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
         return { ok: false, message: `Jira not updated: ${error}` };
       }
 
-      const triage = deps.triage();
-      const context = await readStartContext(credentials, accountId, await triage.sprintList());
+      // Read at the click rather than cached: sprints move once a fortnight, and a list held since
+      // the app started would move a ticket into the sprint that has just closed.
+      const { sprints } = await listSprints(credentials, deps.settings.get().jira.projectKeys);
+      const context = startContext(credentials, accountId, sprints);
       const reports: StartReport[] = [];
       for (const key of keys) {
-        reports.push(await startIssue(context, key, triage.estimateFor(key)));
+        reports.push(await startIssue(context, key));
       }
       deps.afterJiraWrite();
       return {

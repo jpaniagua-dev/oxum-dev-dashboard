@@ -5,9 +5,8 @@ import { MAX_PATCH_BYTES } from './review-limits.js';
 /**
  * The prompt handed to the review run, and the shape of the answer it must send back.
  *
- * Pure and separate from the launch, for the reason `triage-prompt.ts` is: the prompt IS the contract
- * with the model, and a silent change to it changes every verdict. It matters more here than there,
- * because what comes back can end up written on somebody else's pull request.
+ * Pure and separate from the launch: the prompt IS the contract with the model, and a silent change
+ * to it changes every verdict. What comes back can end up written on somebody else's pull request.
  */
 
 export interface ReviewPromptInput {

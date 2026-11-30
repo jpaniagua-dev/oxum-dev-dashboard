@@ -137,11 +137,13 @@ export function restoreAgentSessions(options: {
       continue;
     }
     const resolved = resolveShellCommand(shell, command);
+    const project = options.projects.find((entry) => entry.id === record.projectId) ?? null;
     const terminalId = options.terminals.restoreAgent({
       title: record.title,
       renamed: record.renamed,
-      project: options.projects.find((project) => project.id === record.projectId) ?? null,
-      actionId: record.actionId,
+      project,
+      // A tab whose project has left loses its action id with it; a free tab keeps its own.
+      actionId: record.projectId !== null && project === null ? null : record.actionId,
       file: resolved.file,
       args: resolved.args,
       cwd: record.cwd,

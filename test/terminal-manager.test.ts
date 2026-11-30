@@ -8,6 +8,7 @@ import {
 } from '../src/main/terminal/terminal-manager.js';
 import {
   GIT_COMMIT_ACTION_ID,
+  takeChargeActionId,
   type Project,
   type ProjectAction,
   type ShellProfile,
@@ -149,6 +150,13 @@ describe('isUnreachable', () => {
     );
   });
 
+  it('never touches a free agent tab opened under a reserved id', () => {
+    // `Take charge` opens one, tied to no project: whatever the configuration becomes, nothing in it
+    // was what started the tab.
+    const session = { projectId: null, actionId: takeChargeActionId('PROJ-1') };
+    expect(isUnreachable(session, null, undefined)).toBe(false);
+  });
+
   it('still drops a reserved tab when the project itself is gone', () => {
     // The exemption is about the action list, not about the project: no project, no folder to run in.
     expect(
@@ -249,6 +257,56 @@ describe.runIf(onWindows)('terminal color environment reaches the real pty', () 
       }
     },
   );
+});
+
+describe.runIf(onWindows)('an agent tab opened under an action id', () => {
+  it('is handed back while it runs, instead of a second agent being started', async () => {
+    const manager = new TerminalManager(
+      {
+        onOutput: () => {},
+        onParsed: () => {},
+        onProjectStartExit: () => {},
+        onSessionsChanged: () => {},
+        onLayoutChanged: () => {},
+      },
+      0,
+    );
+    const open = (actionId?: string): string | null =>
+      manager.openAgent({
+        title: 'PROJ-1: Fix the date picker',
+        file: process.execPath,
+        args: ['-e', 'setTimeout(() => {}, 20000)'],
+        cwd: process.cwd(),
+        size: { cols: 80, rows: 24 },
+        profileId: null,
+        agent: {
+          label: 'Agent',
+          model: '',
+          instructionFile: '',
+          startedAt: '2026-11-30T08:00:00.000Z',
+        },
+        ...(actionId === undefined ? {} : { actionId }),
+      });
+    const first = open(takeChargeActionId('PROJ-1'));
+    const again = open(takeChargeActionId('PROJ-1'));
+    const other = open(takeChargeActionId('PROJ-2'));
+    const free = open();
+    try {
+      expect(first).not.toBeNull();
+      expect(again).toBe(first);
+      expect(other).not.toBe(first);
+      expect(free).not.toBe(first);
+      expect(manager.runningFreeAgent(takeChargeActionId('PROJ-1'))).toBe(first);
+      expect(manager.sessions().find((session) => session.id === first)).toMatchObject({
+        projectId: null,
+        actionId: takeChargeActionId('PROJ-1'),
+      });
+    } finally {
+      for (const id of new Set([first, other, free])) {
+        if (id !== null) manager.close(id);
+      }
+    }
+  });
 });
 
 const GIT_BASH = 'C:/Program Files/Git/bin/bash.exe';

@@ -23,7 +23,6 @@ export interface TeamConfig {
   readonly agent: {
     readonly profile: AgentProfile;
     readonly models: {
-      readonly analysis: string;
       readonly work: string;
       readonly commit: string;
       readonly review: string;
@@ -76,7 +75,6 @@ export function toTeamConfig(settings: AppSettings, home: string, now: Date = ne
     agent: {
       profile: settings.agentProfile,
       models: {
-        analysis: settings.agentAnalysisModel,
         work: settings.agentWorkModel,
         commit: settings.agentCommitModel,
         review: settings.agentReviewModel,
@@ -160,8 +158,8 @@ export function planImport(
     }
     const models = agent['models'];
     if (isRecord(models)) {
+      // An `analysis` model in a file exported before that run was removed is ignored.
       for (const [key, setting] of [
-        ['analysis', 'agentAnalysisModel'],
         ['work', 'agentWorkModel'],
         ['commit', 'agentCommitModel'],
         ['review', 'agentReviewModel'],

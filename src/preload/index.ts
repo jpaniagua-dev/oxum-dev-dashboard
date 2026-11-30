@@ -46,9 +46,6 @@ import {
   type JiraState,
   type AutoRunRecord,
   type TriageHandoff,
-  type TriageMode,
-  type TriageState,
-  type TriageTicketRun,
   type OpenShellRequest,
   type ProjectCandidate,
   type ProjectConfig,
@@ -281,14 +278,15 @@ const api: RendererApi = {
   testJira: (draft?: JiraTestDraft): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke(IpcChannel.JiraTest, draft ?? null),
 
-  refreshTriage: (): Promise<TriageState> => ipcRenderer.invoke(IpcChannel.TriageRefresh),
-
   workOnTickets: (
     projectId: ProjectId,
     issueKeys: string[],
     handoff: TriageHandoff,
   ): Promise<{ terminalId: TerminalId | null; result: GitResult }> =>
     ipcRenderer.invoke(IpcChannel.TriageWork, projectId, issueKeys, handoff),
+
+  takeCharge: (issueKey: string): Promise<{ terminalId: TerminalId | null; result: GitResult }> =>
+    ipcRenderer.invoke(IpcChannel.TakeCharge, issueKey),
 
   startInJira: (issueKeys: string[]): Promise<GitResult> =>
     ipcRenderer.invoke(IpcChannel.TriageStartInJira, issueKeys),
@@ -304,21 +302,6 @@ const api: RendererApi = {
     const handler = (_event: unknown, records: AutoRunRecord[]): void => listener(records);
     ipcRenderer.on(IpcChannel.AutoRunsChanged, handler);
     return () => ipcRenderer.off(IpcChannel.AutoRunsChanged, handler);
-  },
-
-  analyseSprint: (sprintId: number, mode: TriageMode): Promise<TriageState> =>
-    ipcRenderer.invoke(IpcChannel.TriageAnalyse, sprintId, mode),
-
-  analyseTicket: (issueKey: string): Promise<TriageTicketRun> =>
-    ipcRenderer.invoke(IpcChannel.TriageAnalyseTicket, issueKey),
-
-  dismissTriageTicket: (sprintId: number, issueKey: string): Promise<TriageState> =>
-    ipcRenderer.invoke(IpcChannel.TriageDismiss, sprintId, issueKey),
-
-  onTriageChanged: (listener: (state: TriageState) => void): (() => void) => {
-    const handler = (_event: unknown, state: TriageState): void => listener(state);
-    ipcRenderer.on(IpcChannel.TriageChanged, handler);
-    return () => ipcRenderer.off(IpcChannel.TriageChanged, handler);
   },
 
   openAgentSession: (): Promise<AgentOpenResult> => ipcRenderer.invoke(IpcChannel.AgentOpen),

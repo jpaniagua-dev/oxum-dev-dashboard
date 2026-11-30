@@ -227,7 +227,7 @@ describe('migrateHandoffs', () => {
   it('fills a missing handoff with the skill of that name, once', () => {
     const settings = sanitizeSettings({});
     const migrated = migrateHandoffs({}, settings, has(['ticket', 'pr-feedback']));
-    expect([migrated.handoffAsk, migrated.handoffAuto, migrated.handoffFeedback]).toEqual([
+    expect([migrated.handoffAsk, migrated.handoffTakeCharge, migrated.handoffFeedback]).toEqual([
       '/ticket',
       '',
       '/pr-feedback',
@@ -235,9 +235,18 @@ describe('migrateHandoffs', () => {
   });
 
   it('leaves a handoff that was stored, even empty', () => {
-    const raw = { handoffAsk: '', handoffAuto: '/custom' };
-    const migrated = migrateHandoffs(raw, sanitizeSettings(raw), has(['ticket', 'ticket-auto']));
+    const raw = { handoffAsk: '', handoffTakeCharge: '/custom' };
+    const migrated = migrateHandoffs(raw, sanitizeSettings(raw), has(['ticket']));
     expect(migrated.handoffAsk).toBe('');
-    expect(migrated.handoffAuto).toBe('/custom');
+    expect(migrated.handoffTakeCharge).toBe('/custom');
+  });
+
+  it('starts Take charge empty, whatever the removed unattended skill was set to', () => {
+    // `handoffAuto` named a skill for a run that no longer exists: carried over, it would receive
+    // every ticket taken in charge. Nothing fills the new key either, it has no old skill name.
+    const raw = { handoffAuto: '/ticket-auto' };
+    const migrated = migrateHandoffs(raw, sanitizeSettings(raw), has(['ticket-auto']));
+    expect(migrated.handoffTakeCharge).toBe('');
+    expect('handoffAuto' in migrated).toBe(false);
   });
 });

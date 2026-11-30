@@ -9,9 +9,10 @@ import {
 } from '@shared/agent-profile.js';
 import type { TriageHandoff } from '@shared/contracts.js';
 import { modelFlag } from '@shared/agent-model.js';
+import { quotePrompt } from '@shared/automation.js';
 
 /**
- * Builds the `Work on this` command and decides where it runs.
+ * Builds the `Work on this` and `Take charge` commands and decides where they run.
  *
  * Separate from `ipc.ts` for the reason `settings-patch.ts` is: `ipc.ts` imports Electron at module
  * level, so a test of anything living in it would have to import Electron too. What is decided here is
@@ -62,14 +63,7 @@ export function safeRepoName(folder: string): string | null {
  * ticket. Keys have already passed `ISSUE_KEY_PATTERN`, the folder name `safeRepoName` and the model
  * `MODEL_PATTERN`, so nothing in here can be read as shell syntax.
  *
- * Which skill is named is the whole of the difference between the two handoffs. `ask` opens `ticket`,
- * the session that stops whenever the work needs a decision; `auto` opens `ticket-auto`, which runs to
- * an open pull request without stopping. The app deliberately does no more than name it: it cannot
- * open a pull request itself, `gh-write.ts` holding no `gh pr create`, and it writes to neither Mail
- * nor Teams (the Today tab only reads them), so both of the last two steps belong to a session that
- * has the skills and the M365 connector. The cost is stated rather than hidden: the unattended run is not
- * agent-agnostic the way the rest of this app is, and a profile without those loses the last two
- * steps in silence.
+ * `ask` and `plan` name the same skill; `plan` only starts the session in the agent's plan mode.
  *
  * The model is the one of the three Claude Code runs that reaches a **shell**, which is why it is
  * double-quoted and whitelisted rather than trusted: `claude-opus-5[1m]` is a legitimate pinned name
@@ -83,10 +77,10 @@ export function buildWorkCommand(
   model = '',
   profile: AgentProfile = CLAUDE_CODE_PROFILE,
   handoff: TriageHandoff = 'ask',
-  options: HandoffOptions = { skill: '', notes: '' },
+  options: HandoffOptions = { skill: '' },
   conversation = '',
 ): string {
-  const prompt = handoffPrompt(keys, folder, handoff, options);
+  const prompt = handoffPrompt(keys, folder, options);
   const base =
     handoff === 'plan'
       ? buildPlanCommand(profile, model, conversation)
@@ -125,12 +119,10 @@ export function buildPlanCommand(
   return `${quoted} ${args} ${conversation}`.replace(/\s+/g, ' ').trim();
 }
 
-/** What a handoff names instead of the built-in prompt, and where the triage notes are. */
+/** What a handoff names instead of the built-in prompt. */
 export interface HandoffOptions {
   /** A slash command such as `/ticket`, or empty for the built-in prompt. */
   readonly skill: string;
-  /** The triage file, named in the built-in prompt so the session can read the notes. */
-  readonly notes: string;
 }
 
 /**
@@ -144,25 +136,18 @@ export function safeSkill(value: string): string | null {
   return /^[A-Za-z0-9][A-Za-z0-9:_-]*$/.test(name) ? `/${name}` : null;
 }
 
-/** A path safe inside the prompt's double quotes, or null. */
-function safePath(path: string): string | null {
-  return /^[A-Za-z0-9 :\\/._-]+$/.test(path) ? path : null;
-}
-
 /**
  * The words a ticket is handed over with.
  *
  * A configured skill keeps the exact sentence the handoffs always had: `/ticket PROJ-1 in the web
- * repository`. Without one, the app's own prompt says what to do, and where the triage notes are,
- * so a machine with no skill installed still hands over a ticket the agent can work. It holds
- * only this app's text, keys already vetted and a vetted repository name, because it lands inside
- * a double-quoted shell argument; the ticket's own description is read from the notes, never put
- * on the command line.
+ * repository`. Without one, the app's own prompt says what to do, so a machine with no skill
+ * installed still hands over a ticket the agent can work. It holds only this app's text, keys
+ * already vetted and a vetted repository name, because it lands inside a double-quoted shell
+ * argument; the ticket's own description is read by the session, never put on the command line.
  */
 export function handoffPrompt(
   keys: readonly string[],
   folder: string,
-  handoff: TriageHandoff,
   options: HandoffOptions,
 ): string {
   const repo = safeRepoName(folder);
@@ -175,13 +160,56 @@ export function handoffPrompt(
   }
   const subject =
     keys.length === 1 ? `Work on ticket ${keys[0]}${where}.` : `Work on these tickets one after another${where}: ${keys.join(', ')}.`;
-  const notes = safePath(options.notes);
-  const read = notes === null ? '' : ` The triage notes about it are in ${notes}.`;
-  const how =
-    handoff === 'auto'
-      ? ' Work without stopping for approval: create a branch named after the ticket from the default branch, implement the change, run the checks, commit, push the branch and open a draft pull request with gh. Stop only when something blocks you.'
-      : ' Create a branch named after the ticket from the default branch, implement the change and run the checks. Ask before pushing, and before anything that cannot be undone.';
-  return `${subject}${read}${how}`;
+  return `${subject}${HOW_TO_WORK}`;
+}
+
+/** What the built-in prompts ask of a session that implements a ticket. */
+const HOW_TO_WORK =
+  ' Create a branch named after the ticket from the default branch, implement the change and run the checks. Ask before pushing, and before anything that cannot be undone.';
+
+/**
+ * The words `Take charge` hands one ticket over with.
+ *
+ * A configured skill gets `/<skill> <KEY>` and decides the rest. Without one, the app's own prompt
+ * asks the agent to read the ticket and judge it: do it when it is ready and unambiguous, otherwise
+ * list what blocks it rather than guess. No repository is named, unlike `handoffPrompt`: nobody was
+ * asked which one, and finding it is part of what the agent is handed.
+ */
+export function takeChargePrompt(key: string, skill: string): string {
+  const named = safeSkill(skill);
+  if (named !== null) {
+    return `${named} ${key}`;
+  }
+  return `Take charge of ticket ${key}. Read it and find the repository it belongs to. If it is ready and unambiguous, do it:${HOW_TO_WORK} Otherwise do not start: list the questions that block it.`;
+}
+
+/**
+ * The command line that hands one ticket to `Take charge`.
+ *
+ * The interactive template with the prompt appended, quoted the way a rule's prompt is
+ * (`quotePrompt`): the prompt is this app's text and a vetted key today, and the shared quoting is
+ * what keeps it safe the day it is not.
+ */
+export function buildTakeChargeCommand(
+  key: string,
+  skill: string,
+  model = '',
+  profile: AgentProfile = CLAUDE_CODE_PROFILE,
+  conversation = '',
+): string {
+  const base = buildInteractiveCommand(profile, model, conversation);
+  return `${base} "${quotePrompt(takeChargePrompt(key, skill))}"`;
+}
+
+/**
+ * A ticket taken in charge's tab title: `PROJ-123: Migrate to Angular 22`.
+ *
+ * No project in front, unlike `workTabTitle`: none was chosen. Also the session's name through
+ * `launchArgs`, which whitelists it, the summary being a colleague's text.
+ */
+export function takeChargeTabTitle(key: string, summary: string): string {
+  const title = summary.replace(/\s+/g, ' ').trim();
+  return title.length === 0 ? key : `${key}: ${title}`;
 }
 
 /**

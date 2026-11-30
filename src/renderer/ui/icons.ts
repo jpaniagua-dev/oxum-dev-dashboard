@@ -66,9 +66,8 @@ export const FILE_ICON = 'M4 2.5h5l3 3v8H4z M9 2.5v3h3';
  * state everywhere in this app. Sized against the **rendered** 14px icon like the sync arrows: 7 by
  * 8.2 units of a 16-unit box, since a smaller triangle closes up into a blob at a 1.6 stroke.
  *
- * It lived in `triage-panel.ts` while the Triage tab was its only consumer, which is the rule that
- * keeps the sync arrows in `git-panel.ts`. The pull request review is the second, and two copies of
- * a path drift into two slightly different glyphs for one gesture.
+ * Shared here rather than kept beside its one consumer, the pull request review: two copies of a
+ * path drift into two slightly different glyphs for one gesture.
  */
 export const RUN_ICON = 'M5.6 3.9L12.6 8L5.6 12.1Z';
 

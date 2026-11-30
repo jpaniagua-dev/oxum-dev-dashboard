@@ -322,7 +322,7 @@ export class TerminalManager {
      * Folder to start in, when it is not the project's own.
      *
      * The exception, not the rule: a commit has to run where the repository is. It exists for the
-     * triage handoff, which starts a Claude Code session in the workspace *above* the repositories so
+     * ticket handoff, which starts a Claude Code session in the workspace *above* the repositories so
      * the session inherits the instructions and skills kept there, and names the repository in its
      * prompt instead. The tab stays tied to the project either way, which is what keeps its title
      * honest and its `actionId` exempt from `reconcile`.
@@ -446,6 +446,10 @@ export class TerminalManager {
    *
    * The caller resolves the command and the folder. This class knows how to spawn things; which
    * binary an agent is and where a session ought to start are decisions made where the settings are.
+   *
+   * An `actionId` makes the tab findable again, the reuse `runProjectCommand` gives a project tab:
+   * one running under the same id is handed back instead of a second agent being started, and one
+   * that has ended is replaced. Still tied to no project, so `reconcile` never closes it.
    */
   openAgent(options: {
     title: string;
@@ -455,14 +459,24 @@ export class TerminalManager {
     size: TerminalSize;
     profileId: string | null;
     agent: SessionAgent;
+    /** A reserved id, `git:`-prefixed, for an agent tab a second click must find again. */
+    actionId?: string;
     /** See `runProjectCommand`. */
     env?: NodeJS.ProcessEnv;
   }): TerminalId | null {
+    const actionId = options.actionId ?? null;
+    const existing = actionId === null ? undefined : this.findFreeActionSession(actionId);
+    if (existing !== undefined) {
+      if (existing.session.running) {
+        return existing.session.id;
+      }
+      this.entries.delete(existing.session.id);
+    }
     return this.spawn({
-      title: options.title,
+      title: existing?.session.renamed === true ? existing.session.title : options.title,
       kind: 'shell',
       projectId: null,
-      actionId: null,
+      actionId,
       role: null,
       profileId: options.profileId,
       cwd: options.cwd,
@@ -470,7 +484,7 @@ export class TerminalManager {
       args: [...options.args],
       size: options.size,
       projectKind: null,
-      renamed: false,
+      renamed: existing?.session.renamed === true,
       agent: options.agent,
       env: options.env,
     });
@@ -482,9 +496,11 @@ export class TerminalManager {
    * The tab comes back as it was left: its title (a rename survives), its note, its folder, and for a
    * handoff or a rule its project and reserved action id, which is what keeps it exempt from
    * `reconcile`. A project that has since left the configuration turns it into a free agent tab, the
-   * shape `openAgent` gives, rather than a tab `reconcile` would close at the next save. The command
-   * resolved by the caller carries the resume arguments; the agent record is the first spawn's, so
-   * the Agents tab still says when the conversation began.
+   * shape `openAgent` gives, rather than a tab `reconcile` would close at the next save; the caller
+   * drops its action id then. A free tab keeps the action id it was opened with (`Take charge`), so a
+   * second click after a restart still finds it. The command resolved by the caller carries the
+   * resume arguments; the agent record is the first spawn's, so the Agents tab still says when the
+   * conversation began.
    */
   restoreAgent(options: {
     title: string;
@@ -505,7 +521,7 @@ export class TerminalManager {
       renamed: options.renamed,
       kind: tied ? 'project' : 'shell',
       projectId: tied ? (options.project?.id ?? null) : null,
-      actionId: tied ? options.actionId : null,
+      actionId: options.actionId,
       // A handoff tab is a `task`, as `runProjectCommand` makes it; a free agent tab has no role.
       role: tied ? 'task' : null,
       profileId: options.profileId,
@@ -943,9 +959,22 @@ export class TerminalManager {
     return this.findActionSession(projectId, actionId)?.session.running === true;
   }
 
+  /** The running agent tab tied to no project that carries this action id, or null. */
+  runningFreeAgent(actionId: string): TerminalId | null {
+    const entry = this.findFreeActionSession(actionId);
+    return entry?.session.running === true ? entry.session.id : null;
+  }
+
   private findActionSession(projectId: ProjectId, actionId: string): Entry | undefined {
     return [...this.entries.values()].find(
       (entry) => entry.session.projectId === projectId && entry.session.actionId === actionId,
+    );
+  }
+
+  /** The agent tab tied to no project that carries this action id, the reuse `openAgent` offers. */
+  private findFreeActionSession(actionId: string): Entry | undefined {
+    return [...this.entries.values()].find(
+      (entry) => entry.session.projectId === null && entry.session.actionId === actionId,
     );
   }
 }

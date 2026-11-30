@@ -12,7 +12,7 @@ Jira issues and local tickets together, as a **List** (the default) or a **Board
 
 ## Jira tickets
 
-Right-click to **work on it** (in plan mode too), **analyse it**, **assign it to yourself**, **create a branch** for it (named
+Right-click to **work on it** (in plan mode too), **hand it to an agent** (Take charge), **assign it to yourself**, **create a branch** for it (named
 `PROJ-123-<summary>`, in the project you pick), **move it** to another status, open it in the browser,
 or **copy** its ID, its title, or both (`PROJ-123 - Fix the login timeout`). The moves offered are the
 ones the workflow allows from the current status, read when the menu opens. Writes go straight to
@@ -24,10 +24,13 @@ as `/ticket`), the same tab for the same ticket, and the same Jira writes afterw
 assigned to you, in progress). **Work on this in plan mode...** does the same, the session starting in
 the agent's plan mode; it is greyed when Settings → Agent → Advanced has no **Plan mode arguments**.
 
-**Analyse this ticket** runs an agent's analysis on that ticket alone, without leaving the tab.
-The strip says when it starts, then gives the verdict (`PROJ-123: Ready to build, 2 points`). A ticket
-in progress can be analysed this way, unlike in a sprint run; a finished one cannot. One analysis
-runs at a time, so the entry is greyed while one is going. It writes nothing to Jira.
+**Take charge** hands the ticket to an agent that decides on its own what to do with it: it reads
+the ticket, finds the repository, does the work if the ticket is ready and unambiguous, and
+otherwise lists the questions that block it. No project is asked for: the session opens in the
+starting folder (Settings → Agent → Advanced) in a tab titled `PROJ-123: Migrate to Angular 22`,
+with the skill set in **Skill for Take charge** (`/<skill> PROJ-123`) or the app's own prompt when
+it is empty. A second click on the same ticket brings its tab back instead of starting another
+agent. It writes nothing to Jira itself, and it is greyed on a finished ticket.
 
 ## Local tickets
 
@@ -36,8 +39,8 @@ Tickets). **New ticket** creates one: a title, a type, a column and an optional 
 
 Right-click to create a branch, move it to another column, **edit the ticket file** (title, type and
 description are in it), show it in its folder, copy its ID, its title or both, or delete it (to the
-Recycle Bin). **Work on this...**, its plan mode and **Analyse this ticket** are greyed: the skill
-and the analysis read Jira, which does not know a local ticket.
+Recycle Bin). **Work on this...**, its plan mode and **Take charge** are greyed: their skills read
+Jira, which does not know a local ticket.
 
 The file can be edited by hand or by an agent. What the tab reads is its header:
 
@@ -56,4 +59,4 @@ The session expires after 5 minutes instead of 30.
 ```
 
 `stage` is `todo`, `in-progress` or `done`. A file without a valid `key`, or with a key another file
-already uses, is listed as a problem rather than shown. Rules and Triage do not read local tickets.
+already uses, is listed as a problem rather than shown. Rules do not read local tickets.

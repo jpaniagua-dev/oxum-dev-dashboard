@@ -32,11 +32,11 @@ import { existingFolder } from '../projects/run-folder.js';
 /**
  * The Pull Requests tab's review agent: read a pull request, judge it, remember the verdict.
  *
- * A service and not a monitor, like the Triage tab's: nothing here happens on its own. A review is
+ * A service and not a monitor: nothing here happens on its own. A review is
  * minutes of model time and it can end in a write to somebody else's pull request, so it only ever
  * happens because somebody pressed a button.
  *
- * **Its dependencies are injected, unlike `TriageService`'s**, and that is deliberate rather than
+ * **Its dependencies are injected**, and that is deliberate rather than
  * fashion: this service can write to GitHub, and a test that cannot assert "this run posted nothing"
  * is not a test of this feature. The cost is a handful of constructor arguments; the benefit is that
  * every refusal in `review-gate.ts` can be exercised without a network.
@@ -152,8 +152,8 @@ export class PullReviewService {
   /**
    * Reviews what the target names.
    *
-   * One run at a time, like the triage analysis, and for one reason more than it has: these runs
-   * share a single GitHub identity, so two of them could post twice about the same pull request.
+   * One run at a time: these runs are long, and they share a single GitHub identity, so two of them
+   * could post twice about the same pull request.
    */
   async run(target: PullReviewTarget): Promise<PullReviewState> {
     if (this.running) {

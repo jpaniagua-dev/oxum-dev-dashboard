@@ -9,7 +9,7 @@ import { splitLines } from './agent-progress.js';
 import { cmdLine, resolveCommand } from '../spawn/command-resolve.js';
 
 /**
- * A headless Claude Code run: the Triage tab's sprint analysis, and the Git tab's commit message.
+ * A headless agent run: the Git tab's commit message, and the pull request review.
  *
  * Not a terminal tab, and that is a deliberate departure from "every row action ends in a tab": a
  * tab is the right home for a command whose **output** is the point (a dev server, a commit and its
@@ -17,18 +17,14 @@ import { cmdLine, resolveCommand } from '../spawn/command-resolve.js';
  * they belong with the services that call `gh` and Jira from the main process. What the rule really
  * protects, that no work happens in a window the app cannot show or stop, still holds: each run shows
  * as a state on the control that started it, and the process is killed on timeout.
- *
- * It lives under `triage/` because that is where it was written. Moving it now would be churn in
- * every importer for a folder name; what matters is that it is not triage-specific, and its options
- * say so.
  */
 
 /**
- * Budget for one analysis.
+ * Budget for a run that names none.
  *
- * Generous on purpose: the run reads a codebase before answering, on twenty tickets, and a run cut
- * off at ninety seconds would report a failure that says more about the timeout than about the
- * sprint. A ceiling still has to exist, or a stuck process holds the button for the session.
+ * Generous on purpose: a run that reads a codebase before answering, cut off at ninety seconds, would
+ * report a failure that says more about the timeout than about the work. A ceiling still has to
+ * exist, or a stuck process holds the button for the session.
  */
 export const AGENT_TIMEOUT_MS = 15 * 60_000;
 
@@ -75,16 +71,16 @@ export interface AgentRunOptions {
   /**
    * Budget for this run, defaulting to `AGENT_TIMEOUT_MS`.
    *
-   * The sprint analysis needs fifteen minutes; a commit message that has not arrived in three is not
-   * coming, and waiting out the sprint budget for it would leave a button held for a quarter of an
+   * A review reading a codebase needs minutes; a commit message that has not arrived in three is not
+   * coming, and waiting out the longer budget for it would leave a button held for a quarter of an
    * hour. One constant for both would have to be the larger, which is the wrong answer for the run
    * somebody is watching.
    */
   readonly timeoutMs?: number;
   /**
-   * How this run is named when it times out or is cancelled, e.g. `The analysis`.
+   * How this run is named when it times out or is cancelled, e.g. `The review`.
    *
-   * The two messages are the only ones this module writes that a user reads, and "the analysis timed
+   * The two messages are the only ones this module writes that a user reads, and "the review timed
    * out" in front of a commit form describes something nobody asked for.
    */
   readonly label?: string;
@@ -321,7 +317,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
         return;
       }
       // A clean exit with no `result` event is possible in principle, and the default outcome says
-      // exactly that rather than reporting an empty triage as a successful one.
+      // exactly that rather than reporting an empty answer as a successful one.
       finish(outcome);
     });
 
@@ -352,7 +348,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
  * Reads the stream's closing `result` event, or returns null for every other event.
  *
  * That event carries its own `is_error`, which is how a refusal or an API failure arrives with a
- * perfectly successful exit code. Trusting the exit code alone would show an empty triage as a
+ * perfectly successful exit code. Trusting the exit code alone would show an empty answer as a
  * successful one.
  */
 function readResultEvent(event: unknown): AgentRunResult | null {

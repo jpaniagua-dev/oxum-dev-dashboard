@@ -41,7 +41,7 @@ export interface AgentProfile {
    */
   readonly label: string;
   /**
-   * Command for a run whose output the app parses: the triage, the commit message, the review.
+   * Command for a run whose output the app parses: the commit message, the review.
    *
    * `{model}` is replaced by the model flag, or removed when no model is pinned. Everything else is
    * passed through as written, split on spaces with quoted sections kept whole.

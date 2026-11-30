@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { pickStoryPointField } from '../src/main/jira/jira-service.js';
 import {
   describeStart,
-  nearestStoryPoints,
   pickActiveSprint,
   pickStartTransition,
   type StartReport,
@@ -76,65 +74,6 @@ describe('pickStartTransition', () => {
   });
 });
 
-describe('nearestStoryPoints', () => {
-  it('keeps a value already on the scale', () => {
-    expect(nearestStoryPoints(1)).toBe(1);
-    expect(nearestStoryPoints(8)).toBe(8);
-    expect(nearestStoryPoints(21)).toBe(21);
-  });
-
-  it('snaps a value the scale does not carry', () => {
-    // A model handed a numeric field answers 4, 6 or 7.5 often enough that this has to be handled.
-    expect(nearestStoryPoints(6)).toBe(5);
-    expect(nearestStoryPoints(7.5)).toBe(8);
-    expect(nearestStoryPoints(30)).toBe(21);
-  });
-
-  it('breaks a tie upwards', () => {
-    // 4 sits exactly between 3 and 5. An estimate nobody was sure about costs less over-promised than
-    // under-promised, so the larger point wins.
-    expect(nearestStoryPoints(4)).toBe(5);
-  });
-
-  it('reads a numeric string, which is what JSON sometimes carries', () => {
-    expect(nearestStoryPoints('3')).toBe(3);
-  });
-
-  it('refuses anything that is not a positive number rather than defaulting', () => {
-    // There is no safe default: the number is written to a ticket and planned against, so "no estimate"
-    // has to stay expressible. Zero is the value the prompt tells the model to use for exactly that.
-    expect(nearestStoryPoints(0)).toBeNull();
-    expect(nearestStoryPoints(-3)).toBeNull();
-    expect(nearestStoryPoints('big')).toBeNull();
-    expect(nearestStoryPoints(undefined)).toBeNull();
-    expect(nearestStoryPoints(null)).toBeNull();
-  });
-});
-
-describe('pickStoryPointField', () => {
-  it('prefers the team-managed built-in over a custom field of the same meaning', () => {
-    // A site can carry both, and only one of them is the field the board adds up.
-    const body = [
-      { id: 'customfield_10016', name: 'Story Points', schema: { type: 'number' } },
-      { id: 'customfield_10020', name: 'Story point estimate', schema: { type: 'number' } },
-    ];
-    expect(pickStoryPointField(body)).toBe('customfield_10020');
-  });
-
-  it('ignores a same-named field that is not numeric', () => {
-    // A text field left behind by an import. A PUT of a number into it either fails or stores something
-    // the board cannot sum.
-    const body = [{ id: 'customfield_10016', name: 'Story Points', schema: { type: 'string' } }];
-    expect(pickStoryPointField(body)).toBeNull();
-  });
-
-  it('reports nothing rather than guessing a customfield number', () => {
-    // The id is allocated per site: there is no number to fall back to, and the caller skips the estimate.
-    expect(pickStoryPointField([{ id: 'summary', name: 'Summary' }])).toBeNull();
-    expect(pickStoryPointField(null)).toBeNull();
-  });
-});
-
 describe('describeStart', () => {
   const report = (over: Partial<StartReport> = {}): StartReport => ({
     key: 'PROJ-1',
@@ -165,11 +104,11 @@ describe('describeStart', () => {
   });
 
   it('collapses one skip reason shared by every ticket', () => {
-    // Eight tickets skipping the estimate for the same missing field is one fact; repeating it eight
-    // times buries whatever else is on the line.
-    const skipped = ['estimate (this site has no story point field)'];
+    // Eight tickets skipping the sprint because the board has none active is one fact; repeating it
+    // eight times buries whatever else is on the line.
+    const skipped = ['sprint (no active sprint on the board)'];
     expect(describeStart([report({ skipped }), report({ key: 'PROJ-2', skipped })])).toBe(
-      'Jira updated for 2 tickets, except estimate (this site has no story point field)',
+      'Jira updated for 2 tickets, except sprint (no active sprint on the board)',
     );
   });
 
@@ -177,9 +116,9 @@ describe('describeStart', () => {
     // A skip is something the tab knew it could not do; a failure is something that went wrong. Only one
     // of the two is worth the width when both are present.
     const message = describeStart([
-      report({ failed: ['status: Forbidden'], skipped: ['estimate (the analysis gave none)'] }),
+      report({ failed: ['status: Forbidden'], skipped: ['sprint (no active sprint on the board)'] }),
     ]);
     expect(message).toContain('status: Forbidden');
-    expect(message).not.toContain('the analysis gave none');
+    expect(message).not.toContain('no active sprint');
   });
 });

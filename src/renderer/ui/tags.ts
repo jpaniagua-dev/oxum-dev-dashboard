@@ -165,9 +165,9 @@ export interface TagPalette {
  * The words go in the `title`, which is what makes the dots legible at all: hovering names them, and
  * the projects table names them permanently.
  *
- * The strip is one `role="img"` carrying that same list as its label, which is the pattern the Triage
- * tab's state marker already uses: a `title` on a span with no text is announced by nothing, so the
- * dots would be a statement that exists for a sighted reader only. One image and not one per dot, for
+ * The strip is one `role="img"` carrying that same list as its label: a `title` on a span with no
+ * text is announced by nothing, so the dots would be a statement that exists for a sighted reader
+ * only. One image and not one per dot, for
  * the reason there is one tooltip: "front, angular" is the fact, and five images announcing a colour
  * each is a row nobody can listen to.
  */

@@ -5,7 +5,7 @@ import { sanitizeSkillName, sanitizeWeekdays, TRIGGER_KINDS } from '@shared/auto
 /**
  * The rules, their ledgers and when each scheduled one last ran.
  *
- * Its own file for the reason `triage.json` and `auto-runs.json` have one: this is a result and a
+ * Its own file for the reason `auto-runs.json` has one: this is a result and a
  * record, not a preference, and a settings save must never be able to drop it. Losing it here would
  * not lose a setting, it would re-arm every rule and replay a morning's worth of notifications.
  */

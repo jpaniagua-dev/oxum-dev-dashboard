@@ -1,5 +1,3 @@
-import type { TriagedTicket } from './contracts.js';
-
 /**
  * The one thing on the terminal surface a human wrote.
  *
@@ -25,8 +23,7 @@ import type { TriagedTicket } from './contracts.js';
  * How long a note may be.
  *
  * Three lines on a card at the width the board draws, and the cap is enforced here rather than by
- * the textarea alone: a note also arrives from the handoff, which builds it from a Jira description
- * nobody capped.
+ * the textarea alone: a note also arrives from a rule, which seeds it with a prompt nobody capped.
  */
 export const NOTE_LIMIT = 240;
 
@@ -40,26 +37,4 @@ export const NOTE_LIMIT = 240;
 export function trimNote(text: string): string | null {
   const trimmed = text.trim().slice(0, NOTE_LIMIT).trim();
   return trimmed.length === 0 ? null : trimmed;
-}
-
-/**
- * The note a ticket handoff is born with.
- *
- * Built from the analysis the run already paid for rather than from the ticket's title alone: the
- * key says which ticket and the reason says what the verdict was about, which together are what the
- * reader will have forgotten by the time forty cards are open. `question` is deliberately left out
- * even though it is the most interesting field: a session started from `Work on this` is one whose
- * question the reader decided to answer by starting it, so pinning the old question to the card
- * would describe a state that ended at the click.
- *
- * Returns `null` when there is nothing worth saying, and the caller then seeds no note at all. An
- * empty note is not a note, and a card carrying a blank box is worse than one carrying none.
- */
-export function noteFromTicket(ticket: TriagedTicket | undefined, repo: string): string | null {
-  if (ticket === undefined) {
-    return null;
-  }
-  const head = repo.length > 0 ? `${ticket.key} in ${repo}` : ticket.key;
-  const reason = ticket.reason.trim();
-  return trimNote(reason.length > 0 ? `${head}\n${reason}` : head);
 }

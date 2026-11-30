@@ -202,15 +202,27 @@ describe('LOCAL_ONLY_KEYS', () => {
     // silently discarded on the way to disk. Three fields is three chances to forget one.
     expect(
       asPatch({
-        agentAnalysisModel: 'haiku',
         agentWorkModel: 'opus',
         agentCommitModel: 'sonnet',
+        agentReviewModel: 'haiku',
       }),
     ).toEqual({
-      agentAnalysisModel: 'haiku',
       agentWorkModel: 'opus',
       agentCommitModel: 'sonnet',
+      agentReviewModel: 'haiku',
     });
+  });
+
+  it('drops the model of the sprint analysis, which no run uses any more', () => {
+    expect(asPatch({ agentAnalysisModel: 'haiku' })).toEqual({});
+  });
+
+  it('carries the three handoff skills, Take charge included, and not the removed one', () => {
+    // Same failure as the models: a skill typed in the form and missing here never reaches the disk.
+    expect(
+      asPatch({ handoffAsk: '/ticket', handoffTakeCharge: ' /take-charge ', handoffFeedback: '' }),
+    ).toEqual({ handoffAsk: '/ticket', handoffTakeCharge: '/take-charge', handoffFeedback: '' });
+    expect(asPatch({ handoffAuto: '/ticket-auto' })).toEqual({});
   });
 
   it('lets an empty model through, empty being how the default is spelled', () => {
@@ -235,9 +247,11 @@ describe('LOCAL_ONLY_KEYS', () => {
       'uiFontSize',
       'defaultShellProfileId',
       'projects',
-      'agentAnalysisModel',
       'agentWorkModel',
       'agentCommitModel',
+      'handoffAsk',
+      'handoffTakeCharge',
+      'handoffFeedback',
     ]) {
       expect(LOCAL_ONLY_KEYS.has(key)).toBe(false);
     }

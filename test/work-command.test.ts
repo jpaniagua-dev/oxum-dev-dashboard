@@ -2,17 +2,26 @@ import { describe, expect, it } from 'vitest';
 import {
   SKIP_PERMISSIONS_FLAG,
   buildPlanCommand,
+  buildTakeChargeCommand,
   buildWorkCommand,
   handoffPrompt,
   resolveWorkspaceRoot,
   safeSkill,
   safeRepoName,
+  takeChargePrompt,
+  takeChargeTabTitle,
   workTabTitle,
 } from '../src/main/triage/work-command.js';
 import { CLAUDE_CODE_PROFILE, readProfile, safeSessionName } from '../src/shared/agent-profile.js';
+import {
+  RESERVED_ACTION_PREFIX,
+  takeChargeActionId,
+  workActionId,
+} from '../src/shared/contracts.js';
+import { isRuleActionId } from '../src/shared/rule-sessions.js';
 
 /** The handoff as it ran before it became a setting: the `/ticket` skill. */
-const SKILL = { skill: '/ticket', notes: '' };
+const SKILL = { skill: '/ticket' };
 
 describe('buildWorkCommand, model', () => {
   it('omits the flag when no model is pinned, which is the default', () => {
@@ -71,36 +80,119 @@ describe('buildWorkCommand', () => {
 });
 
 describe('handoffPrompt, without a skill', () => {
-  const notes = 'C:/Users/dev/AppData/Roaming/app/triage.json';
-
-  it('says what to do and where the notes are, needing nothing installed', () => {
-    const ask = handoffPrompt(['PROJ-7'], 'web-app', 'ask', { skill: '', notes });
-    expect(ask).toMatch(/^Work on ticket PROJ-7 in the web-app repository\./);
-    expect(ask).toContain(`The triage notes about it are in ${notes}.`);
+  it('says what to do, needing nothing installed', () => {
+    const ask = handoffPrompt(['PROJ-7'], 'web-app', { skill: '' });
+    expect(ask).toMatch(/^Work on ticket PROJ-7 in the web-app repository\. Create a branch/);
     expect(ask).toContain('Ask before pushing');
-    const auto = handoffPrompt(['PROJ-7'], 'web-app', 'auto', { skill: '', notes });
-    expect(auto).toContain('open a draft pull request with gh');
   });
 
   it('holds nothing a shell would expand inside its double quotes', () => {
-    for (const handoff of ['ask', 'auto'] as const) {
-      expect(handoffPrompt(['PROJ-1', 'PROJ-2'], 'web', handoff, { skill: '', notes })).not.toMatch(/["`$%!]/);
-    }
-    // A notes path that is not safe is left out rather than quoted.
-    expect(handoffPrompt(['PROJ-1'], 'web', 'ask', { skill: '', notes: 'C:/$(x)/t.json' })).not.toContain('notes');
-  });
-
-  it('points at no notes for a ticket the triage never read', () => {
-    const ask = handoffPrompt(['PROJ-7'], 'web-app', 'ask', { skill: '', notes: '' });
-    expect(ask).toMatch(/^Work on ticket PROJ-7 in the web-app repository\. Create a branch/);
-    expect(ask).not.toContain('triage');
+    expect(handoffPrompt(['PROJ-1', 'PROJ-2'], 'web', { skill: '' })).not.toMatch(/["`$%!]/);
   });
 
   it('accepts a skill name and nothing else', () => {
     expect(safeSkill('ticket')).toBe('/ticket');
-    expect(safeSkill('/plugin:ticket-auto')).toBe('/plugin:ticket-auto');
+    expect(safeSkill('/plugin:pr-feedback')).toBe('/plugin:pr-feedback');
     expect(safeSkill('ticket; rm')).toBeNull();
     expect(safeSkill('')).toBeNull();
+  });
+});
+
+describe('takeChargePrompt', () => {
+  it('names the configured skill and the key, nothing else', () => {
+    expect(takeChargePrompt('PROJ-7', '/take-charge')).toBe('/take-charge PROJ-7');
+    expect(takeChargePrompt('PROJ-7', 'plugin:take-charge')).toBe('/plugin:take-charge PROJ-7');
+  });
+
+  it('falls back to the app prompt: do it when ready, otherwise ask', () => {
+    const prompt = takeChargePrompt('PROJ-7', '');
+    expect(prompt).toMatch(/^Take charge of ticket PROJ-7\./);
+    expect(prompt).toContain('find the repository it belongs to');
+    expect(prompt).toContain('If it is ready and unambiguous, do it');
+    expect(prompt).toContain('list the questions that block it');
+    // No repository is named: nobody was asked which one.
+    expect(prompt).not.toContain(' repository.');
+  });
+
+  it('refuses a skill that is not a skill name, and sends the app prompt instead', () => {
+    expect(takeChargePrompt('PROJ-7', 'ticket; rm -rf')).toMatch(/^Take charge of ticket PROJ-7\./);
+  });
+
+  it('holds nothing a shell would expand inside its double quotes', () => {
+    expect(takeChargePrompt('PROJ-7', '')).not.toMatch(/["`$%!]/);
+  });
+});
+
+describe('buildTakeChargeCommand', () => {
+  it('appends the prompt to the interactive command, model and conversation included', () => {
+    const name = '--name "x"';
+    const command = buildTakeChargeCommand('PROJ-7', '/take-charge', 'opus', CLAUDE_CODE_PROFILE, name);
+    expect(command).toBe(
+      'claude --model "opus" --dangerously-skip-permissions --name "x" "/take-charge PROJ-7"',
+    );
+  });
+
+  it('starts in the ordinary session, never in plan mode', () => {
+    expect(buildTakeChargeCommand('PROJ-7', '')).not.toContain('--permission-mode plan');
+  });
+});
+
+describe('takeChargeTabTitle', () => {
+  it('names the key and the summary, with no project in front', () => {
+    expect(takeChargeTabTitle('PROJ-123', '  Migrate to\n Angular 22 ')).toBe(
+      'PROJ-123: Migrate to Angular 22',
+    );
+  });
+
+  it('keeps the key when the summary is unknown', () => {
+    expect(takeChargeTabTitle('PROJ-123', '')).toBe('PROJ-123');
+  });
+
+  it('survives the session name whitelist with its separator intact', () => {
+    expect(safeSessionName(takeChargeTabTitle('PROJ-123', 'Use "$HOME" in `paths`'))).toBe(
+      'PROJ-123: Use HOME in paths',
+    );
+  });
+});
+
+/*
+ * Which tab a handed-over ticket lands in.
+ *
+ * Invisible until it is wrong, and it was wrong in the worse of the two directions: every handoff
+ * shared one id, so `runProjectCommand` found the previous session still running and handed its tab
+ * back. The second ticket's prompt never ran and the only symptom was a session ignoring you.
+ */
+describe('workActionId', () => {
+  it('gives two different tickets two different tabs', () => {
+    expect(workActionId(['PROJ-1'])).not.toBe(workActionId(['PROJ-2']));
+  });
+
+  it('sends the same ticket back to the tab already working it', () => {
+    // Not unique-per-click on purpose: two agents on one worktree is worse than being blocked.
+    expect(workActionId(['PROJ-1'])).toBe(workActionId(['PROJ-1']));
+  });
+
+  it('reads a batch as a set, so the order it was clicked in does not open a second tab', () => {
+    expect(workActionId(['PROJ-2', 'PROJ-1'])).toBe(workActionId(['PROJ-1', 'PROJ-2']));
+  });
+
+  it('keeps the reserved prefix, which is what exempts the tab from reconciliation', () => {
+    // `isUnreachable` tests it with `startsWith`: lose it and a settings save closes a running agent.
+    expect(workActionId(['PROJ-1']).startsWith(RESERVED_ACTION_PREFIX)).toBe(true);
+  });
+});
+
+describe('takeChargeActionId', () => {
+  it('is one tab per ticket, and never the one Work on this opens', () => {
+    expect(takeChargeActionId('PROJ-1')).toBe(takeChargeActionId('PROJ-1'));
+    expect(takeChargeActionId('PROJ-1')).not.toBe(takeChargeActionId('PROJ-2'));
+    expect(takeChargeActionId('PROJ-1')).not.toBe(workActionId(['PROJ-1']));
+  });
+
+  it('keeps the reserved prefix, and is not mistaken for a rule tab', () => {
+    const id = takeChargeActionId('PROJ-1');
+    expect(id.startsWith(RESERVED_ACTION_PREFIX)).toBe(true);
+    expect(isRuleActionId(id)).toBe(false);
   });
 });
 

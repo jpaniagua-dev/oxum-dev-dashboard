@@ -449,8 +449,8 @@ describe('parseReview', () => {
   });
 
   it('drops a finding about a file the pull request does not touch', () => {
-    // The hallucinated-file trap. The patch is the authority on what changed, the way `asked` is in
-    // the triage parse, and a public remark about an untouched file is worse than a missing one.
+    // The hallucinated-file trap. The patch is the authority on what changed, and a public remark
+    // about an untouched file is worse than a missing one.
     const answer =
       '{"verdict":"request-changes","summary":"","findings":[{"path":"src/other.ts","body":"Bad."}]}';
     expect(parseReview({ answer, changedPaths }).findings).toHaveLength(0);

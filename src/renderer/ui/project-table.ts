@@ -682,7 +682,7 @@ function buildProjectName(
  * change configuration rather than run something.
  *
  * The tag entries open a **second menu at the same spot**, this app's standing answer to a submenu
- * (the Jira tab's repository picker and the Triage handoff both do it): a real submenu needs hover
+ * (the Tickets tab's repository pickers do it too): a real submenu needs hover
  * timers, edge flipping and a keyboard model, which is a menu framework for a list of five words.
  */
 function buildRowMenuItems(
