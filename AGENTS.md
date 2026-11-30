@@ -1023,6 +1023,14 @@ its design choices are deliberately not copied, and each is a rule here.
   every case here. It also bounds the ledger for free, so the cap that was written first is gone.
   It is rewritten on **every** tick, including one that fires nothing, because a quiet tick is
   exactly when things fall out.
+- ⚠️ **...except from a source that has not answered: unobserved is not untrue.** Shipped wrong
+  until 14.0.1 and found in use (2026-11-30): the Jira views are empty until their first search
+  returns, the project poll ticks the rules seconds after launch, and the empty list wiped the
+  `issue-assigned` ledger, so Jira's first answer started one agent per assigned ticket, on tickets
+  already being worked in other tabs. A Jira error did the same mid-session. `world.issues` is now
+  `null` until every view has answered without error, and `blindTo` keeps what a blind source had
+  recorded (Jira as a whole; for pull requests, each repository not read yet or whose poll
+  failed). Nothing a blind source holds can fire, and a rule is never armed on one.
 - ⚠️ **A rule starts DISARMED.** The first evaluation records what is true and acts on none of it.
   Without that, a rule created on a morning with nine approved pull requests announces all nine.
   `armed` is stored, so this happens once in a rule's life and not once per launch. Editing a rule's

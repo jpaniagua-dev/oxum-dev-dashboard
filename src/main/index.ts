@@ -404,25 +404,26 @@ async function bootstrap(): Promise<void> {
    * whole of what the app currently believes.
    */
   const runAutomations = async (): Promise<void> => {
+    const jira = jiraMonitor.state();
     const result = await automationRunner.tick({
       rows: monitor?.rows() ?? [],
       pulls: pullMonitor.rows(),
       /*
-       * Every issue across the views, de-duplicated by key.
+       * Every issue across the views, de-duplicated by key, or `null` until every view has answered.
        *
        * The two views overlap by design (`My issues` is a subset of the sprint in all but order), so
        * a flat concatenation would hand the same ticket to a rule twice and the ledger would hold
        * one id for two entries. Keyed rather than filtered, because which view an issue came from
-       * says nothing about the issue.
+       * says nothing about the issue. `null` and not `[]` before the first answer and after an
+       * error: the project poll ticks the rules seconds after launch, long before Jira answers.
        */
-      issues: [
-        ...new Map(
-          jiraMonitor
-            .state()
-            .views.flatMap((view) => view.issues)
-            .map((issue) => [issue.key, issue] as const),
-        ).values(),
-      ],
+      issues: jira.views.some((view) => view.checkedAt === null || view.error !== null)
+        ? null
+        : [
+            ...new Map(
+              jira.views.flatMap((view) => view.issues).map((issue) => [issue.key, issue] as const),
+            ).values(),
+          ],
     });
     if (result.ran.length > 0 || result.refusals.length > 0) {
       automationRecent = [...result.ran, ...automationRecent].slice(0, AUTOMATION_LOG_LIMIT);

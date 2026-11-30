@@ -167,7 +167,12 @@ export interface AutomationTarget {
 export interface AutomationWorld {
   readonly rows: readonly ProjectRow[];
   readonly pulls: readonly RepoPulls[];
-  readonly issues: readonly JiraIssue[];
+  /**
+   * Every issue across the Jira views, or `null` while Jira has not answered: not polled yet since
+   * launch, or a view came back with an error. Never an empty list standing in for "unknown", which
+   * is what made a rule forget every assigned ticket and fire on all of them at the next answer.
+   */
+  readonly issues: readonly JiraIssue[] | null;
 }
 
 /** The phases that mean a dev server needs somebody. `stopped` is not one: stopping is a gesture. */
@@ -207,7 +212,7 @@ export function targetsFor(kind: TriggerKind, world: AutomationWorld): readonly 
           projectId: row.project.id,
         }));
     case 'issue-assigned':
-      return world.issues
+      return (world.issues ?? [])
         .filter((issue) => issue.isMine)
         .map((issue) => ({
           id: `issue:${issue.key}`,
@@ -243,8 +248,8 @@ function pullTargets(
      *
      * The same guard the merge watcher is built on and for the same reason: an errored poll hands
      * back an empty list, which is indistinguishable from every pull request having closed at once.
-     * Here the consequence is milder (a missed notification rather than a closed ticket), but the
-     * shape of the mistake is identical and it is the one this codebase keeps paying for.
+     * Skipping is only half of it: `blindTo` keeps that repository's ledger entries, or the next
+     * answer would fire again on every pull request it had already fired on.
      */
     if (repo.error !== null) {
       continue;
@@ -275,6 +280,45 @@ function pullTargets(
     }
   }
   return targets;
+}
+
+/**
+ * The ledger entries a trigger could not observe this tick, because their source did not answer.
+ *
+ * ⚠️ The ledger holds what is still true, and "not observed" is not "no longer true". Rewriting it
+ * from a source that has not answered empties it, and the next answer then fires on everything
+ * again: the Jira views are empty at launch until their first search returns, and a project poll
+ * ticks the rules before that, so every launch started one agent per assigned ticket. What a blind
+ * source had recorded is carried over untouched, and nothing it holds can fire.
+ */
+export function blindTo(kind: TriggerKind, world: AutomationWorld): (targetId: string) => boolean {
+  switch (kind) {
+    case 'issue-assigned':
+      return world.issues === null ? () => true : () => false;
+    case 'pull-approved':
+    case 'pull-checks-red': {
+      const partial = world.pulls.some((repo) => repo.checkedAt === null || repo.error !== null);
+      if (!partial) {
+        return () => false;
+      }
+      // An unread repository has no slug yet, so what is known is the set that DID answer.
+      const answered = new Set(
+        world.pulls
+          .filter((repo) => repo.checkedAt !== null && repo.error === null && repo.slug !== null)
+          .map((repo) => repo.slug),
+      );
+      return (targetId) => !answered.has(pullSlugOf(targetId));
+    }
+    case 'server-broken':
+    case 'schedule':
+      return () => false;
+  }
+}
+
+/** `example-org/web-app` out of `pull:example-org/web-app#12`, the id `pullTargets` mints. */
+function pullSlugOf(targetId: string): string {
+  const hash = targetId.lastIndexOf('#');
+  return targetId.slice('pull:'.length, hash === -1 ? undefined : hash);
 }
 
 /* ------------------------------------------------------------------ *
@@ -447,8 +491,11 @@ export function evaluate(
       continue;
     }
     const targets = targetsFor(rule.trigger, world);
-    const known = new Set(ledger[rule.id] ?? []);
+    const recorded = ledger[rule.id] ?? [];
+    const known = new Set(recorded);
     const fresh = targets.filter((target) => !known.has(target.id));
+    const blind = blindTo(rule.trigger, world);
+    const observed = new Set(targets.map((target) => target.id));
 
     /*
      * The ledger is rewritten to what is true NOW, every tick, even a tick that fires nothing.
@@ -456,9 +503,13 @@ export function evaluate(
      * This is the line that makes a recurring alert recur: a target that has stopped being true
      * simply is not in the new list, so when it comes back it is fresh again. Written before the
      * `fresh.length === 0` shortcut would have been, because a tick where nothing is new is exactly
-     * when things fall OUT, and skipping it would freeze the ledger at its high-water mark.
+     * when things fall OUT, and skipping it would freeze the ledger at its high-water mark. What a
+     * source that did not answer had recorded is kept (`blindTo`): unobserved is not untrue.
      */
-    seen[rule.id] = targets.map((target) => target.id);
+    seen[rule.id] = [
+      ...observed,
+      ...recorded.filter((id) => blind(id) && !observed.has(id)),
+    ];
 
     if (fresh.length === 0) {
       continue;

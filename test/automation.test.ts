@@ -227,6 +227,61 @@ describe('evaluate', () => {
     expect(decision.seen['r1']).toEqual([]);
   });
 
+  describe('a source that has not answered', () => {
+    const intake = rule({
+      trigger: 'issue-assigned',
+      action: { kind: 'skill', text: '{{key}}', projectId: null, skill: 'take-charge' },
+    });
+    const assigned: AutomationWorld = {
+      ...EMPTY,
+      issues: [issue('PROJ-1', true), issue('PROJ-2', true)],
+    };
+
+    it('keeps the issues it had seen while Jira is unknown, and fires on none of them after', () => {
+      // What happened for real: the project poll ticks the rules seconds after launch, before the
+      // first Jira search returns, and the empty views wiped the ledger. Jira then answered with
+      // the same assigned tickets, and every one of them started an agent.
+      const recorded = { r1: ['issue:PROJ-1', 'issue:PROJ-2'] };
+      const atLaunch = evaluate([intake], { ...EMPTY, issues: null }, recorded);
+      expect(atLaunch.firings).toEqual([]);
+      expect(atLaunch.seen['r1']).toEqual(['issue:PROJ-1', 'issue:PROJ-2']);
+
+      const answered = evaluate([intake], assigned, atLaunch.seen);
+      expect(answered.firings).toEqual([]);
+    });
+
+    it('still fires on a ticket assigned while Jira was unknown, once it answers', () => {
+      const atLaunch = evaluate([intake], { ...EMPTY, issues: null }, { r1: ['issue:PROJ-1'] });
+      const answered = evaluate([intake], assigned, atLaunch.seen);
+      expect(answered.firings.map((firing) => firing.text)).toEqual(['PROJ-2']);
+    });
+
+    it('does not arm a rule on a source that has not answered', () => {
+      const decision = evaluate([{ ...intake, armed: false }], { ...EMPTY, issues: null }, {});
+      expect(decision.armed).toEqual([]);
+      expect(decision.seen['r1']).toEqual([]);
+    });
+
+    it('keeps the pull requests of a repository not read yet, or whose poll failed', () => {
+      const recorded = { r1: ['pull:example-org/web-app#12', 'pull:example-org/admin-front#3'] };
+      const unread = pulls({ projectId: 'admin-front', slug: null, checkedAt: null });
+      const atLaunch = evaluate([rule()], { ...EMPTY, pulls: [unread] }, recorded);
+      expect(atLaunch.seen['r1']).toEqual(recorded.r1);
+
+      const failed = pulls({ projectId: 'admin-front', slug: 'example-org/admin-front', error: 'gh failed' });
+      const halfway = evaluate([rule()], { ...EMPTY, pulls: [approved.pulls[0]!, failed] }, recorded);
+      expect(halfway.firings).toEqual([]);
+      expect(halfway.seen['r1']).toEqual(recorded.r1);
+    });
+
+    it('drops what a repository that DID answer no longer holds', () => {
+      const recorded = { r1: ['pull:example-org/web-app#12'] };
+      const unread = pulls({ projectId: 'admin-front', slug: null, checkedAt: null });
+      const decision = evaluate([rule()], { ...EMPTY, pulls: [pulls(), unread] }, recorded);
+      expect(decision.seen['r1']).toEqual([]);
+    });
+  });
+
   it('ignores a disabled rule entirely, ledger included', () => {
     const decision = evaluate([rule({ enabled: false })], approved, {});
     expect(decision.firings).toEqual([]);
