@@ -2,8 +2,10 @@ import type {
   AutomationFiring,
   AutomationRule,
   AutomationWorld,
+  ReviewStart,
+  TargetPull,
 } from '@shared/automation.js';
-import { evaluate, fillTemplate, isDue, skillPrompt } from '@shared/automation.js';
+import { evaluate, fillTemplate, isDue, pullOfTarget, skillPrompt } from '@shared/automation.js';
 import type { AutomationData, AutomationStore } from './automation-store.js';
 
 /**
@@ -20,8 +22,16 @@ export interface AutomationPorts {
   readonly runAgent: (prompt: string, projectId: string | null, title: string) => boolean | Promise<boolean>;
   /** Opens a shell tab running this command. Answers false when it could not. */
   readonly runShell: (command: string, projectId: string | null, title: string) => boolean;
+  /**
+   * Starts the app's own review of one pull request, without waiting for it to finish.
+   *
+   * Answers at once: a review is minutes of model time, and the tick holds `busy` while it runs, so
+   * awaiting it would stop every other rule for as long.
+   */
+  readonly reviewPull: (pull: TargetPull) => ReviewStart;
   readonly now: () => Date;
 }
+
 
 export interface AutomationGate {
   /** The master switch. Off by default, and nothing runs at all while it is off. */
@@ -104,6 +114,7 @@ export class AutomationRunner {
 
       const ran: string[] = [];
       const refusals: string[] = [];
+      const retry: AutomationFiring[] = [];
       for (const firing of decision.firings) {
         const outcome = await this.perform(firing, gate);
         if (outcome.ok) {
@@ -111,8 +122,27 @@ export class AutomationRunner {
         } else {
           refusals.push(outcome.message);
         }
+        if (outcome.retry === true) {
+          retry.push(firing);
+        }
       }
-      return { data: saved, ran, refusals };
+      /*
+       * A firing that could not even start is taken back out of the ledger, so the next tick finds
+       * it fresh and tries again.
+       *
+       * After the run and not before it, so the rule above holds: the record is flushed before
+       * anything starts. Only a firing that started nothing is ever taken back, which is what makes
+       * this safe; a crash between the two writes leaves the target recorded, the direction that
+       * loses one review rather than running two.
+       */
+      if (retry.length === 0) {
+        return { data: saved, ran, refusals };
+      }
+      const ledger = { ...saved.ledger };
+      for (const firing of retry) {
+        ledger[firing.ruleId] = (ledger[firing.ruleId] ?? []).filter((id) => id !== firing.target.id);
+      }
+      return { data: await this.store.save({ ...saved, ledger }), ran, refusals };
     } catch (error) {
       // Swallowed on purpose, and reported rather than thrown: see the note on this method.
       return {
@@ -179,8 +209,15 @@ export class AutomationRunner {
     }
   }
 
-  /** Runs one firing through the ports, and says in one sentence what happened. */
-  private async perform(firing: AutomationFiring, gate: AutomationGate): Promise<{ ok: boolean; message: string }> {
+  /**
+   * Runs one firing through the ports, and says in one sentence what happened.
+   *
+   * `retry` marks a firing that started nothing and should be tried again at the next tick.
+   */
+  private async perform(
+    firing: AutomationFiring,
+    gate: AutomationGate,
+  ): Promise<{ ok: boolean; message: string; retry?: boolean }> {
     const where = firing.action.projectId ?? firing.target.projectId;
     switch (firing.action.kind) {
       case 'notify':
@@ -215,6 +252,29 @@ export class AutomationRunner {
         return (await this.ports.runAgent(skillPrompt(firing.action.skill, firing.text), where, tabTitleOf(firing)))
           ? { ok: true, message: `Started /${firing.action.skill} on ${firing.target.label}` }
           : { ok: false, message: `Could not start /${firing.action.skill} on ${firing.target.label}` };
+      case 'review': {
+        // Refused in words on anything but a pull request: a schedule or an issue names nothing to
+        // review, and silence would look like a rule that never matched.
+        const pull = pullOfTarget(firing.target);
+        if (pull === null) {
+          return { ok: false, message: 'This rule reviews a pull request, but its trigger names none' };
+        }
+        const start = this.ports.reviewPull(pull);
+        switch (start.kind) {
+          case 'started':
+            return { ok: true, message: `Started a review of ${firing.target.label}` };
+          case 'skipped':
+            return { ok: true, message: `No review of ${firing.target.label}: ${start.reason}` };
+          case 'busy':
+            return {
+              ok: false,
+              message: `${firing.target.label} waits: a review is already running, it is retried at the next check`,
+              retry: true,
+            };
+          case 'refused':
+            return { ok: false, message: `Could not review ${firing.target.label}: ${start.reason}` };
+        }
+      }
     }
   }
 }

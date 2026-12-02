@@ -39,6 +39,7 @@ import type { JiraIssue, ProjectRow, RepoPulls } from './contracts.js';
 export type TriggerKind =
   | 'pull-approved'
   | 'pull-checks-red'
+  | 'pull-review-requested'
   | 'server-broken'
   | 'issue-assigned'
   | 'schedule';
@@ -46,6 +47,7 @@ export type TriggerKind =
 export const TRIGGER_KINDS: readonly TriggerKind[] = [
   'pull-approved',
   'pull-checks-red',
+  'pull-review-requested',
   'server-broken',
   'issue-assigned',
   'schedule',
@@ -58,6 +60,8 @@ export function describeTrigger(kind: TriggerKind): string {
       return 'A followed pull request is approved';
     case 'pull-checks-red':
       return "A followed pull request's checks fail";
+    case 'pull-review-requested':
+      return 'Your review is requested on a followed pull request';
     case 'server-broken':
       return 'A dev server crashes, or its build or lint fails';
     case 'issue-assigned':
@@ -78,6 +82,11 @@ export function isScheduled(kind: TriggerKind): boolean {
   return kind === 'schedule';
 }
 
+/** Whether a trigger's targets are pull requests, the only thing the `review` action can act on. */
+export function isPullTrigger(kind: TriggerKind): boolean {
+  return kind === 'pull-approved' || kind === 'pull-checks-red' || kind === 'pull-review-requested';
+}
+
 /* ------------------------------------------------------------------ *
  * What a rule does
  * ------------------------------------------------------------------ */
@@ -86,8 +95,14 @@ export function isScheduled(kind: TriggerKind): boolean {
  * What a firing does. `skill` is `agent` with the prompt built for you: a slash command chosen from
  * the installed skills, followed by its arguments. It opens the same kind of tab, in the same folder,
  * so the skill runs with the context every handoff gets.
+ *
+ * `review` runs the Pull Requests tab's own review on the pull request the rule fired on, with
+ * everything that review does: the patch in the prompt, the gates in front of every write, the card
+ * afterwards. Not an agent tab with a prompt asking for a review, which would be a second review
+ * path that knows none of those rules. It needs a pull request, so it only acts on a pull trigger,
+ * and its text and project are unused: the pull request names both.
  */
-export type ActionKind = 'notify' | 'agent' | 'shell' | 'skill';
+export type ActionKind = 'notify' | 'agent' | 'shell' | 'skill' | 'review';
 
 export interface AutomationAction {
   readonly kind: ActionKind;
@@ -190,6 +205,16 @@ export function targetsFor(kind: TriggerKind, world: AutomationWorld): readonly 
       return pullTargets(world, (pull) => pull.review === 'approved');
     case 'pull-checks-red':
       return pullTargets(world, (pull) => pull.checks === 'failing');
+    case 'pull-review-requested':
+      /*
+       * Somebody else's ready pull request whose review requests name YOU.
+       *
+       * `isReviewer` is computed from `reviewRequests` logins only, so a request made to a team,
+       * which carries no login, never matches. The head sha is in the id: while the request stays
+       * pending, a new push is a new thing to review, and GitHub clears the request once a review
+       * is submitted, which is when the fact stops being true and the ledger lets it go.
+       */
+      return pullTargets(world, (pull) => pull.isReviewer && !pull.isAuthor && !pull.isDraft, true);
     case 'server-broken':
       return world.rows
         .filter((row) => BROKEN_PHASES.has(row.server.phase))
@@ -240,6 +265,7 @@ export function targetsFor(kind: TriggerKind, world: AutomationWorld): readonly 
 function pullTargets(
   world: AutomationWorld,
   match: (pull: RepoPulls['pulls'][number]) => boolean,
+  perHead = false,
 ): readonly AutomationTarget[] {
   const targets: AutomationTarget[] = [];
   for (const repo of world.pulls) {
@@ -265,7 +291,7 @@ function pullTargets(
         continue;
       }
       targets.push({
-        id: `pull:${slug}#${String(pull.number)}`,
+        id: `pull:${slug}#${String(pull.number)}${perHead ? `@${pull.headSha}` : ''}`,
         label: `${slug}#${String(pull.number)} ${pull.title}`,
         fields: {
           repo: slug,
@@ -274,6 +300,7 @@ function pullTargets(
           url: pull.url,
           branch: pull.branch,
           author: pull.authorLogin,
+          sha: pull.headSha,
         },
         projectId: repo.projectId,
       });
@@ -296,7 +323,8 @@ export function blindTo(kind: TriggerKind, world: AutomationWorld): (targetId: s
     case 'issue-assigned':
       return world.issues === null ? () => true : () => false;
     case 'pull-approved':
-    case 'pull-checks-red': {
+    case 'pull-checks-red':
+    case 'pull-review-requested': {
       const partial = world.pulls.some((repo) => repo.checkedAt === null || repo.error !== null);
       if (!partial) {
         return () => false;
@@ -315,10 +343,47 @@ export function blindTo(kind: TriggerKind, world: AutomationWorld): (targetId: s
   }
 }
 
-/** `example-org/web-app` out of `pull:example-org/web-app#12`, the id `pullTargets` mints. */
+/**
+ * `example-org/web-app` out of `pull:example-org/web-app#12`, or of `…#12@<sha>`, the ids
+ * `pullTargets` mints. A slug holds no `#` and a sha holds none either, so the last one is the
+ * number's.
+ */
 function pullSlugOf(targetId: string): string {
   const hash = targetId.lastIndexOf('#');
   return targetId.slice('pull:'.length, hash === -1 ? undefined : hash);
+}
+
+/** The pull request a `review` action is about, read from a pull target, or `null` for any other. */
+export interface TargetPull {
+  readonly projectId: string;
+  readonly slug: string;
+  readonly number: number;
+  /** The head the poll saw. Empty when the payload did not carry it, and never trusted for a write. */
+  readonly headSha: string;
+}
+
+/**
+ * What asking for a review came to.
+ *
+ * `busy` is the one that matters to the ledger: the review service runs one review at a time, and
+ * a target that could not start must not be recorded as acted on, or it would never be reviewed.
+ */
+export type ReviewStart =
+  | { readonly kind: 'started' }
+  | { readonly kind: 'busy' }
+  | { readonly kind: 'skipped'; readonly reason: string }
+  | { readonly kind: 'refused'; readonly reason: string };
+
+export function pullOfTarget(target: AutomationTarget): TargetPull | null {
+  const slug = target.fields['repo'] ?? '';
+  const number = Number(target.fields['number']);
+  if (!target.id.startsWith('pull:') || slug.length === 0 || !Number.isInteger(number) || number <= 0) {
+    return null;
+  }
+  if (target.projectId === null) {
+    return null;
+  }
+  return { projectId: target.projectId, slug, number, headSha: target.fields['sha'] ?? '' };
 }
 
 /* ------------------------------------------------------------------ *

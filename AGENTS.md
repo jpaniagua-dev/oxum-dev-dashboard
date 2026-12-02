@@ -1199,6 +1199,40 @@ its design choices are deliberately not copied, and each is a rule here.
   first, for both the daily and the interval form.
 - **The one guess this feature makes is stated**: an action with no project falls back to the first
   configured one, because a tab needs a folder and a rule can watch something with no repository.
+- **`pull-review-requested` and the `review` action** (on request, 2026-12-02: the row's review
+  ran headless and its owner could not tell what it had done, so he wanted it to start by itself
+  when his review is requested). How they fit the engine, and why:
+  - **The trigger is somebody else's ready pull request whose review requests name you**:
+    `isReviewer` (logins from `reviewRequests`, so a team request, which has no login, never
+    matches), not `isAuthor`, not a draft. ⚠️ **The head sha is in the target id**
+    (`pull:<slug>#<n>@<sha>`): while the request stays pending, a new push is a new thing to
+    review. GitHub clears the request once a review is submitted, which is when the fact stops
+    being true and the ledger lets it go; a re-request on a later push fires again. `blindTo` and
+    arming are the other pull triggers' (`pullSlugOf` reads the slug before the last `#`).
+  - **`review` is an action kind, not an agent prompt.** It runs the Pull requests tab's own review
+    (`startRequestedReview`), with its patch in the prompt, its gates in front of every write and
+    its card afterwards; an agent tab told "review this" would be a second review path knowing none
+    of those rules. It takes neither text nor project (the pull request names its repository), the
+    panel offers it on the three pull triggers only, and a rule holding it on another trigger says
+    `Will refuse` and is refused in words when it fires (`pullOfTarget` is `null`). No switch of its
+    own: `automationsEnabled` already means "may act unattended", and the one write it can lead to
+    stays behind `reviewWritesEnabled` like every review write.
+  - **It starts the review and does not wait for it.** A review is minutes; the tick holds `busy`,
+    so awaiting it would stop every other rule as long.
+  - ⚠️ **A review that could not start is taken back out of the ledger.** The service runs one
+    review at a time, and answers `busy` while any runs (`retry` on the firing); the runner then
+    removes that target from the rule's ledger and saves again, so the next check finds it fresh.
+    After the run and never before it, so "the record is flushed before anything runs" still holds;
+    only a firing that started nothing is ever taken back, and a crash between the two writes leaves
+    it recorded, the direction that loses one review rather than running two. `skipped` (a review of
+    this exact head is already stored, by hand or by an earlier firing) is recorded: running the
+    model again on a judged commit spends minutes to say the same thing.
+  - ⚠️ **`run` claims `running` before its first await.** Two pull requests firing in one tick call
+    it back to back without waiting; with the flag set after `viewerLogin`, as it was, both passed
+    the check and two runs shared one GitHub identity.
+  - **Cost: one model run (`agentReviewModel`) per requested review per pushed head**, the same as
+    clicking `Review` on the row. Nothing is created in anyone's rules: the owner creates the rule
+    in the Rules tab.
 
 ## Card groups
 

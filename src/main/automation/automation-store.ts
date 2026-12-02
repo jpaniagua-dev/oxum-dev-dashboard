@@ -71,7 +71,7 @@ export function parseRule(payload: unknown): AutomationRule | null {
     everyMinutes: asPositive(row['everyMinutes']),
     weekdays: sanitizeWeekdays(row['weekdays']),
     action: {
-      kind: kind === 'agent' || kind === 'shell' || kind === 'skill' ? kind : 'notify',
+      kind: kind === 'agent' || kind === 'shell' || kind === 'skill' || kind === 'review' ? kind : 'notify',
       text: asString(action['text']),
       projectId: typeof action['projectId'] === 'string' ? action['projectId'] : null,
       skill: sanitizeSkillName(action['skill']),

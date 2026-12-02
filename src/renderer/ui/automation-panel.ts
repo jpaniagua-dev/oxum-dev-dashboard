@@ -1,5 +1,5 @@
 import type { AutomationRule, TriggerKind } from '@shared/automation.js';
-import { TRIGGER_KINDS, describeTrigger, isScheduled } from '@shared/automation.js';
+import { TRIGGER_KINDS, describeTrigger, isPullTrigger, isScheduled } from '@shared/automation.js';
 import type { AutomationState, Project } from '@shared/contracts.js';
 import type { ExtensionItem } from '@shared/extensions.js';
 import { clearChildren, createElement, createIcon, createIconButton } from './dom.js';
@@ -105,7 +105,8 @@ export function fieldsFor(kind: TriggerKind): readonly string[] {
   switch (kind) {
     case 'pull-approved':
     case 'pull-checks-red':
-      return ['repo', 'number', 'title', 'url', 'branch', 'author'];
+    case 'pull-review-requested':
+      return ['repo', 'number', 'title', 'url', 'branch', 'author', 'sha'];
     case 'server-broken':
       return ['project', 'phase', 'path'];
     case 'issue-assigned':
@@ -291,6 +292,9 @@ export function ruleStatus(rule: AutomationRule, shellEnabled: boolean): RuleSta
   if (rule.action.kind === 'skill' && rule.action.skill.length === 0) {
     return { label: 'Will refuse', tone: 'error', title: 'Pick the skill this rule runs' };
   }
+  if (rule.action.kind === 'review' && !isPullTrigger(rule.trigger)) {
+    return { label: 'Will refuse', tone: 'error', title: 'A review needs a pull request: pick a pull request trigger' };
+  }
   if (isScheduled(rule.trigger)) {
     return rule.atMinute === null && rule.everyMinutes === null
       ? { label: 'Never runs', tone: 'error', title: 'Give it a time of day or an interval' }
@@ -316,6 +320,8 @@ export function textLabelFor(kind: AutomationRule['action']['kind']): string {
       return 'Command';
     case 'skill':
       return 'Arguments';
+    case 'review':
+      return 'Review';
   }
 }
 
@@ -456,12 +462,18 @@ function buildRule(
   kind.className = 'automation__select';
   kind.disabled = locked;
   kind.setAttribute('aria-label', 'What this rule does');
-  for (const [value, label] of [
+  const choices: (readonly [AutomationRule['action']['kind'], string])[] = [
     ['notify', 'Notify me'],
     ['agent', 'Start an agent'],
     ['shell', 'Run a command'],
     ['skill', 'Run a skill'],
-  ] as const) {
+  ];
+  // Offered on a pull request trigger only, and kept on a rule that already has it so its refusal
+  // stays readable rather than the select silently showing another action.
+  if (isPullTrigger(rule.trigger) || rule.action.kind === 'review') {
+    choices.push(['review', 'Review the pull request']);
+  }
+  for (const [value, label] of choices) {
     const option = document.createElement('option');
     option.value = value;
     option.textContent = label;
@@ -470,7 +482,9 @@ function buildRule(
   }
   kind.addEventListener('change', () => {
     const next =
-      kind.value === 'agent' || kind.value === 'shell' || kind.value === 'skill' ? kind.value : 'notify';
+      kind.value === 'agent' || kind.value === 'shell' || kind.value === 'skill' || kind.value === 'review'
+        ? kind.value
+        : 'notify';
     replace({ ...rule, action: { ...rule.action, kind: next } });
   });
   const then = field(grid, 'Then', kind);
@@ -481,7 +495,7 @@ function buildRule(
    * A notification has no folder, and the select used to sit there greyed out on every notifying
    * rule: a control that can never be used on that card is not a disabled control, it is noise.
    */
-  if (rule.action.kind !== 'notify') {
+  if (rule.action.kind !== 'notify' && rule.action.kind !== 'review') {
     const where = document.createElement('select');
     where.className = 'automation__select';
     where.disabled = locked;
@@ -540,6 +554,24 @@ function buildRule(
     field(grid, 'Skill', skill);
   }
 
+  /*
+   * A review takes no text and no folder: the pull request names its repository, and what the
+   * review does is the Pull requests tab's, not a prompt's. Said in the place the text would be.
+   */
+  if (rule.action.kind === 'review') {
+    field(
+      grid,
+      textLabelFor('review'),
+      createElement('p', {
+        className: 'automation__hint',
+        text:
+          "Runs the Pull requests tab's review on it, one at a time. A blocking review is posted when writing to GitHub is on; every review leaves a card in Decisions.",
+      }),
+    );
+    appendMemory(card, rule, state, locked, actions);
+    return card;
+  }
+
   const text = document.createElement('textarea');
   text.className = 'automation__text';
   text.rows = 2;
@@ -588,7 +620,18 @@ function buildRule(
     );
   }
 
-  /* -------------------------------------------------------------- memory */
+  appendMemory(card, rule, state, locked, actions);
+  return card;
+}
+
+/** What the rule has acted on, and the gesture that lets it fire again. */
+function appendMemory(
+  card: HTMLElement,
+  rule: AutomationRule,
+  state: AutomationState,
+  locked: boolean,
+  actions: AutomationActions,
+): void {
   const remembered = state.ledger[rule.id] ?? [];
   if (remembered.length > 0) {
     const foot = createElement('div', { className: 'automation__foot' });
@@ -612,8 +655,6 @@ function buildRule(
     foot.append(forget);
     card.append(foot);
   }
-
-  return card;
 }
 
 /** The schedule of a timed rule: two lines of the card's grid, when in the day and on which days. */

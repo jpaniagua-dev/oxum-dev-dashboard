@@ -328,6 +328,7 @@ describe('asynchronous automation launches', () => {
     const runner = new AutomationRunner(store, () => ({ enabled: true, shellEnabled: false }), {
       runAgent,
       runShell: () => false,
+      reviewPull: () => ({ kind: 'refused', reason: 'not in this test' }),
       notify: () => {},
       now: () => new Date('2026-01-01T12:00:00Z'),
     });

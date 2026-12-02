@@ -424,6 +424,18 @@ describe('PullReviewService posting', () => {
     expect(timedOut.service.state().reviews['octo/demo#7']?.error).toContain('Check the pull request on GitHub');
   });
 
+  it('claims the run before its first await, so a second rule firing in the same tick is told busy', async () => {
+    const { service } = harness(BLOCKING_ANSWER, [{ kind: 'posted', reviewId: 3, url: '' }]);
+    const target = { projectId: 'demo', slug: 'octo/demo', number: 7, headSha: HEAD };
+    expect(service.startRequestedReview(target)).toEqual({ kind: 'started' });
+    expect(service.startRequestedReview(target)).toEqual({ kind: 'busy' });
+    await vi.waitFor(() => expect(service.state().running).toBe(false));
+    // The head it just reviewed is not reviewed a second time; a new push would be.
+    expect(service.startRequestedReview(target).kind).toBe('skipped');
+    expect(service.startRequestedReview({ ...target, headSha: 'd'.repeat(40) }).kind).toBe('started');
+    await vi.waitFor(() => expect(service.state().running).toBe(false));
+  });
+
   it('reads a review stored before line comments existed as all in the body', async () => {
     await writeFile(
       join(root.path, 'pull-reviews.json'),

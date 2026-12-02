@@ -62,7 +62,7 @@ import { TerminalManager, resolveShellCommand } from './terminal/terminal-manage
 import { slashCommandEnvironment } from './terminal/terminal-environment.js';
 import { ThemeController } from './theme.js';
 import { DashboardWindow, loadRendererPage, preloadPath } from './window.js';
-import { quotePrompt } from '@shared/automation.js';
+import { quotePrompt, type ReviewStart, type TargetPull } from '@shared/automation.js';
 import { AutomationRunner, forgetRule, forgetTarget } from './automation/automation-runner.js';
 import { AutomationStore } from './automation/automation-store.js';
 import { buildInteractiveCommand, launchArgs } from './triage/work-command.js';
@@ -243,6 +243,11 @@ async function bootstrap(): Promise<void> {
     () => false;
   let startAutomationShell: (command: string, projectId: string | null, title: string) => boolean =
     () => false;
+  /** The review a rule asks for, assigned once the review service exists, further down. */
+  let startAutomationReview: (pull: TargetPull) => ReviewStart = () => ({
+    kind: 'refused',
+    reason: 'the review is not ready yet',
+  });
 
   const feedbackWatcher = new FeedbackWatcher(
     autoRuns,
@@ -400,6 +405,7 @@ async function bootstrap(): Promise<void> {
       notify,
       runAgent: (prompt, projectId, title) => startAutomationAgent(prompt, projectId, title),
       runShell: (command, projectId, title) => startAutomationShell(command, projectId, title),
+      reviewPull: (pull) => startAutomationReview(pull),
       now: () => new Date(),
     },
   );
@@ -586,6 +592,7 @@ async function bootstrap(): Promise<void> {
     (state) => dashboardWindow.send(IpcChannel.PullReviewChanged, state),
   );
   await pullReviewService.load();
+  startAutomationReview = (pull) => pullReviewService.startRequestedReview(pull);
 
   /** The connection as the renderer may see it: everything except the token. */
   const jiraConfig = (): JiraConfig => {

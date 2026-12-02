@@ -9,6 +9,7 @@ import type {
   RepoPulls,
 } from '@shared/contracts.js';
 import type { AgentProfile } from '@shared/agent-profile.js';
+import type { ReviewStart, TargetPull } from '@shared/automation.js';
 import { reviewKey } from '@shared/pull-review.js';
 import { PR_FILE_SOFT_LIMIT } from '@shared/pull-review.js';
 import { readProgress } from '../agent/agent-progress.js';
@@ -43,9 +44,9 @@ import { existingFolder } from '../projects/run-folder.js';
 /**
  * The Pull Requests tab's review agent: read a pull request, judge it, remember the verdict.
  *
- * A service and not a monitor: nothing here happens on its own. A review is
- * minutes of model time and it can end in a write to somebody else's pull request, so it only ever
- * happens because somebody pressed a button.
+ * A service and not a monitor: nothing here polls. A review is minutes of model time and it can end
+ * in a write to somebody else's pull request, so it happens because somebody pressed a button, or
+ * because a rule its owner wrote, switched on and armed fired on a review requested from them.
  *
  * **Its dependencies are injected**, and that is deliberate rather than
  * fashion: this service can write to GitHub, and a test that cannot assert "this run posted nothing"
@@ -171,7 +172,47 @@ export class PullReviewService {
     if (this.running) {
       return this.state();
     }
+    /*
+     * Claimed before the first await, not once the selection is made.
+     *
+     * A rule starts a review and does not wait for it, so two pull requests firing in one tick call
+     * this twice in a row; with the flag set after an await, both would pass the check above and
+     * two runs would share one GitHub identity.
+     */
+    this.running = true;
+    try {
+      return await this.runClaimed(target);
+    } finally {
+      this.running = false;
+    }
+  }
 
+  /**
+   * Starts the review a rule asked for, and answers at once.
+   *
+   * `busy` while any review runs, so the rule leaves the pull request out of its ledger and asks
+   * again at the next check. `skipped` when a review of this exact head is already stored, made by
+   * hand or by an earlier firing: running the model again on a commit already judged would spend
+   * minutes to say the same thing, and the card for it is already there.
+   */
+  startRequestedReview(pull: TargetPull): ReviewStart {
+    if (this.running) {
+      return { kind: 'busy' };
+    }
+    const stored = this.store.get(pull.slug, pull.number);
+    if (
+      stored !== undefined &&
+      pull.headSha.length > 0 &&
+      stored.headSha === pull.headSha &&
+      stored.verdict !== 'unclear'
+    ) {
+      return { kind: 'skipped', reason: `already reviewed at ${pull.headSha.slice(0, 7)}` };
+    }
+    void this.run({ kind: 'pull', projectId: pull.projectId, number: pull.number });
+    return { kind: 'started' };
+  }
+
+  private async runClaimed(target: PullReviewTarget): Promise<PullReviewState> {
     const login = await this.ports.viewerLogin();
     this.writesBlocked = login.length === 0 ? 'gh is not signed in' : null;
 
@@ -194,10 +235,10 @@ export class PullReviewService {
         }
       }
       await this.store.write();
+      this.running = false;
       return this.push();
     }
 
-    this.running = true;
     this.error = null;
     this.controller = new AbortController();
     this.progress = {
