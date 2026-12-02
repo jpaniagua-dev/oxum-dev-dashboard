@@ -138,6 +138,9 @@ function readReview(value: unknown): PullReview | null {
     verdict,
     summary: text(record['summary']),
     findings: readFindings(record['findings']),
+    questions: Array.isArray(record['questions'])
+      ? record['questions'].filter((entry): entry is string => typeof entry === 'string')
+      : [],
     changedFiles: count(record['changedFiles']),
     oversized: record['oversized'] === true,
     // Absent reads as NOT postable. An old row that gained the field by default would be one the
@@ -192,13 +195,23 @@ function readFindings(value: unknown): PullFinding[] {
     if (typeof record['id'] !== 'string' || typeof record['body'] !== 'string') {
       return [];
     }
+    const line = typeof record['line'] === 'number' ? record['line'] : null;
+    const start = record['startLine'];
     return [
       {
         id: record['id'],
         path: text(record['path']),
-        line: typeof record['line'] === 'number' ? record['line'] : null,
+        line,
+        startLine: typeof start === 'number' && line !== null && start < line ? start : null,
         blocking: record['blocking'] === true,
         body: record['body'],
+        /*
+         * Absent reads as NOT on a line, which is what every row written before the field was:
+         * posted in the body. Guessing the other way would post a comment on a line nobody checked
+         * against the diff, and GitHub refuses the whole review for one such line.
+         */
+        inline: record['inline'] === true,
+        suggestion: record['inline'] === true && typeof record['suggestion'] === 'string' ? record['suggestion'] : null,
       },
     ];
   });

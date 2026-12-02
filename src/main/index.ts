@@ -39,7 +39,7 @@ import { buildFeedbackCommand } from './feedback/feedback-command.js';
 import { feedbackActionId } from '@shared/contracts.js';
 import { resolveWorkspaceRoot } from './triage/work-command.js';
 import { PullMonitor } from './github/pull-monitor.js';
-import { dismissReview, submitReview, writeReviewBody } from './github/gh-write.js';
+import { dismissReview, submitReview, writeReviewBody, writeReviewPayload } from './github/gh-write.js';
 import { readViewerLogin } from './github/viewer.js';
 import { PullReviewService } from './review/review-service.js';
 import { runAgent } from './agent/run-agent.js';
@@ -579,6 +579,7 @@ async function bootstrap(): Promise<void> {
       runAgent,
       viewerLogin: readViewerLogin,
       writeBody: writeReviewBody,
+      writePayload: writeReviewPayload,
       submitReview,
       retract: dismissReview,
     },

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { PullFinding } from '@shared/contracts.js';
+import type { ReviewEvent } from './review-gate.js';
 
 /**
  * The text this application writes onto somebody else's pull request, and nothing else does.
@@ -95,12 +96,31 @@ export interface ReviewBodyInput {
 }
 
 /**
+ * Whether a finding is posted on its line of the diff rather than in the body.
+ *
+ * The flag set when the answer was read against the hunks, plus the fields a comment cannot do
+ * without, so a row hand-edited into an impossible shape falls back to the body instead of
+ * producing a comment GitHub refuses.
+ */
+export function isPlaced(finding: PullFinding): finding is PullFinding & { readonly line: number } {
+  return finding.inline && finding.path.length > 0 && finding.line !== null;
+}
+
+/** The same findings with every one of them in the body, for the post that retries without lines. */
+export function foldIntoBody(findings: readonly PullFinding[]): PullFinding[] {
+  return findings.map((finding) => ({ ...finding, inline: false }));
+}
+
+/**
  * The review body, exactly as it will be posted.
  *
  * Findings carry their id **visibly**, which is what lets the stored review, the tab, the GitHub
  * thread and a human's reply all name the same remark. Blocking points come first and are the reason
  * the review blocks; the rest is grouped under a heading that says plainly it is not blocking, so a
  * reader knows which half to answer before the merge and which half can wait.
+ *
+ * A finding posted on its line is not repeated here: the body names its id once, so the reader of
+ * the summary knows which threads to open, and the remark itself is read where the code is.
  *
  * No greeting, no sign-off, no mention of how it was produced. It is a review, and padding a review
  * with process is how a reader learns to skim it.
@@ -109,13 +129,20 @@ export function buildReviewBody(input: ReviewBodyInput): string {
   const clean = (text: string): string =>
     escapeComments(scrubBody(text, input.workspaceRoot)).trim();
 
-  const blocking = input.findings.filter((finding) => finding.blocking);
-  const rest = input.findings.filter((finding) => !finding.blocking);
+  const placed = input.findings.filter(isPlaced);
+  const listed = input.findings.filter((finding) => !isPlaced(finding));
+  const blocking = listed.filter((finding) => finding.blocking);
+  const rest = listed.filter((finding) => !finding.blocking);
   const lines: string[] = [];
 
   const summary = clean(input.summary);
   if (summary.length > 0) {
     lines.push(summary, '');
+  }
+
+  if (placed.length > 0) {
+    const ids = placed.map((finding) => (finding.blocking ? `${finding.id} (blocking)` : finding.id));
+    lines.push(`On the changed lines: ${ids.join(', ')}.`, '');
   }
 
   if (blocking.length > 0) {
@@ -147,13 +174,109 @@ export function buildReviewBody(input: ReviewBodyInput): string {
 
 /** One bullet: the id, where it is, then what it says. */
 function describeFinding(finding: PullFinding, clean: (text: string) => string): string {
-  const where =
-    finding.path.length === 0
-      ? ''
-      : finding.line === null
-        ? ` \`${finding.path}\``
-        : ` \`${finding.path}:${finding.line}\``;
+  const where = finding.path.length === 0 ? '' : ` \`${placeOf(finding)}\``;
   return `**[${finding.id}]**${where} : ${clean(finding.body)}`;
+}
+
+/** `src/list.ts`, `src/list.ts:44` or `src/list.ts:42-44`. */
+export function placeOf(finding: PullFinding): string {
+  if (finding.line === null) {
+    return finding.path;
+  }
+  const lines = finding.startLine === null ? String(finding.line) : `${String(finding.startLine)}-${String(finding.line)}`;
+  return `${finding.path}:${lines}`;
+}
+
+/**
+ * One comment of a review, as `POST /pulls/{n}/reviews` takes it in its `comments` array.
+ *
+ * `line` and `start_line` are new-file line numbers, on the `RIGHT` side: the side that exists at
+ * the head the review is pinned to, which is the only side a remark about the change can name.
+ */
+export interface InlineComment {
+  readonly path: string;
+  readonly line: number;
+  readonly side: 'RIGHT';
+  readonly start_line?: number;
+  readonly start_side?: 'RIGHT';
+  readonly body: string;
+}
+
+/**
+ * The comments posted on the lines of the diff, one per placed finding.
+ *
+ * Each body goes through the same `scrubBody` and `escapeComments` as the review body: a comment
+ * is model text reaching GitHub like any other, and "nothing the model writes reaches GitHub
+ * unscrubbed" has no exception for text that happens to sit on a line.
+ *
+ * A suggestion is posted **only if cleaning leaves it unchanged**. Inside a `suggestion` block every
+ * character is code its reader applies in one click, so a path rewritten to `<path>` or a `<!--`
+ * escaped to `&lt;!--` would be a fix that breaks the file. The remark is then posted without it,
+ * which is what the reader would have got from a model that offered none.
+ */
+export function buildInlineComments(
+  findings: readonly PullFinding[],
+  workspaceRoot: string,
+): InlineComment[] {
+  const clean = (text: string): string => escapeComments(scrubBody(text, workspaceRoot));
+  return findings.filter(isPlaced).map((finding) => {
+    const remark = `**[${finding.id}]** ${finding.blocking ? 'Blocking' : 'Non blocking'}: ${clean(finding.body).trim()}`;
+    const suggestion =
+      finding.suggestion !== null && clean(finding.suggestion) === finding.suggestion ? finding.suggestion : null;
+    const body = suggestion === null ? remark : `${remark}\n\n\`\`\`suggestion\n${suggestion}\n\`\`\``;
+    return {
+      path: finding.path,
+      line: finding.line,
+      side: 'RIGHT' as const,
+      ...(finding.startLine === null ? {} : { start_line: finding.startLine, start_side: 'RIGHT' as const }),
+      body,
+    };
+  });
+}
+
+/**
+ * The whole request body of one review: text, state, the commit it is about and its comments.
+ *
+ * One document for one call, which is what keeps the half-written review impossible: the body, the
+ * event and every line comment land together or not at all. `comments` is left out when there are
+ * none, so a review with nothing to place sends exactly the request it always did.
+ */
+export interface ReviewPayload {
+  readonly commit_id: string;
+  readonly event: ReviewEvent;
+  readonly body: string;
+  readonly comments?: readonly InlineComment[];
+}
+
+export function buildReviewPayload(input: {
+  readonly headSha: string;
+  readonly event: ReviewEvent;
+  readonly body: string;
+  readonly comments: readonly InlineComment[];
+}): ReviewPayload {
+  return {
+    commit_id: input.headSha,
+    event: input.event,
+    body: input.body,
+    ...(input.comments.length === 0 ? {} : { comments: input.comments }),
+  };
+}
+
+/**
+ * What a review posts, as one text the tab can show: the body, then each comment under its place.
+ *
+ * The tab shows this as "what would be posted", and since the remarks moved onto their lines the
+ * body alone stopped being that.
+ */
+export function describePost(body: string, comments: readonly InlineComment[]): string {
+  if (comments.length === 0) {
+    return body;
+  }
+  const parts = comments.map((comment) => {
+    const lines = comment.start_line === undefined ? String(comment.line) : `${String(comment.start_line)}-${String(comment.line)}`;
+    return `On ${comment.path}:${lines}\n${comment.body}`;
+  });
+  return `${body.trimEnd()}\n\n${parts.join('\n\n')}\n`;
 }
 
 /** Last path segment, whichever separator was used. */

@@ -827,8 +827,23 @@ export interface PullFinding {
   readonly path: string;
   /** Line in the new file, or `null` for a finding about the change as a whole. */
   readonly line: number | null;
+  /** First line of a range ending at `line`, or `null` for a single line. Always below `line`. */
+  readonly startLine: number | null;
   readonly blocking: boolean;
   readonly body: string;
+  /**
+   * Whether it is posted on its line of the diff rather than in the review body.
+   *
+   * Decided once, when the answer is read against the patch's hunks: GitHub refuses the whole review
+   * when one comment names a line the diff does not show, and the patch is not at hand any more when
+   * a card answered an hour later posts the remarks. False on a row written before this field.
+   */
+  readonly inline: boolean;
+  /**
+   * The exact text replacing lines `startLine..line`, posted as a GitHub `suggestion` block, or
+   * `null`. Only ever set on an inline finding.
+   */
+  readonly suggestion: string | null;
 }
 
 /**
@@ -877,6 +892,13 @@ export interface PullReview {
   readonly verdict: PullVerdict;
   readonly summary: string;
   readonly findings: readonly PullFinding[];
+  /**
+   * What the run could not judge from the code alone, such as the intended behaviour.
+   *
+   * Shown to the reader and never posted: a question about a business rule asked publicly in the
+   * reviewer's name is a question the reviewer did not choose to ask.
+   */
+  readonly questions: readonly string[];
   readonly changedFiles: number;
   /** `changedFiles > PR_FILE_SOFT_LIMIT`, computed here rather than asked of the model. */
   readonly oversized: boolean;

@@ -961,18 +961,60 @@ user's own identity, on a colleague's work.
   the next one. Posting each verdict as it landed would leave a cancelled run having already spoken.
 - **A timed-out write is `unknown`, not `failed`, and is never retried.** A killed call may have
   reached GitHub; retrying it is how the same blocking review gets posted twice. The row says so in
-  words, and the next run resolves it for free by reading the marker back.
-- **`gh` writes use `--body-file`, never `--body`**, and the file is **kept** after the post. A
-  review body is multi-line by construction and free to contain backticks, quotes and `$(…)`; as
-  bytes on disk none of it can be read as an option. `reviewArgs` is exported for the one test that
-  asserts the body appears nowhere in the argument list, which is what makes that claim checkable
-  rather than a comment. Kept afterwards like a commit message, plus one reason: when a post is
-  refused, it is the only surviving copy of a run that cost minutes.
+  words, and the next run resolves it for free by reading the marker back. ⚠️ **One retry exists,
+  and only on a definite 422** (since 2026-12-02): when GitHub refuses a review that carried
+  comments on lines, the same review is sent ONCE more with every remark folded into the body
+  (`foldIntoBody`). A 422 created nothing, so the second call cannot post twice; the likeliest cause
+  is a line GitHub would not resolve, which the folded version no longer names; and a 422 for any
+  other reason simply comes back the same way, one call later. The row then says the remarks went
+  into the body. `classify` reads the status from `gh`'s stderr (`(HTTP 422)`) and appends GitHub's
+  `errors` to its message, which is where "Line could not be resolved" is said.
+- **`gh` writes go through files, never through an argument**, and the files are **kept** after the
+  post. A review request is a JSON document (`writeReviewPayload`, sent with `--input <file>`): the
+  body, the event, the commit and every line comment travel together. The retraction's replacement
+  body is still a Markdown file (`-F body=@file`). Model text is multi-line by construction and free
+  to contain backticks, quotes and `$(…)`; as bytes on disk none of it can be read as an option.
+  `reviewArgs` is exported for the one test that asserts the body appears nowhere in the argument
+  list, which is what makes that claim checkable rather than a comment. Kept afterwards like a
+  commit message, plus one reason: when a post is refused, it is the only surviving copy of a run
+  that cost minutes.
 - **`gh api POST /pulls/{n}/reviews`, not `gh pr review`.** Four reasons, all load-bearing: the
-  comment and the review state are **one call**, so the half-written state (text posted, merge
-  unblocked) cannot exist; `commit_id` pins the review to the sha that was read; the review id comes
-  back, and it is the only thing that makes a review dismissable afterwards; and `-F body=@file` puts
-  the body through a file.
+  comment, the line comments and the review state are **one call**, so the half-written state (text
+  posted, merge unblocked, or the body without its comments) cannot exist; `commit_id` pins the
+  review to the sha that was read; the review id comes back, and it is the only thing that makes a
+  review dismissable afterwards; and `--input` sends a file this app wrote.
+- **The remarks go on their lines of the diff** (on request, 2026-12-02; until then every finding
+  landed in one global comment, because the request carried no `comments` array). How, and why
+  each step:
+  - **The model is handed line numbers, not arithmetic.** The patch in the prompt is annotated
+    (`annotatePatch`, `review-diff.ts`): every added or unchanged hunk line starts with its number
+    in the NEW file, a deleted line carries none. The answer gives `line` (last line) and an
+    optional `startLine`, both copied from those numbers. Counting from `@@ -12,7 +12,9 @@` is what
+    a model gets wrong often enough to matter, and GitHub refuses the WHOLE review for one comment
+    on a line its diff does not show. The patch is cut to the byte cap **before** it is numbered,
+    so the cap still measures the diff.
+  - **The hunks decide, at parse time, and the decision is stored.** `commentableRanges` reads
+    each path's hunk headers (`+c,d` shows new lines `c` to `c+d-1`, the lines GitHub resolves a
+    comment against); a hunk is walked by its counts, never by the look of a line, since a deleted
+    `-- comment` prints as `--- …`. A finding whose `line`, and `startLine` in the **same** hunk,
+    are shown becomes `inline`; anything else stays in the body exactly as before. Stored on the
+    finding because a card answered an hour later posts the remarks without the patch at hand. A
+    row written before the field reads `inline: false`, all in the body.
+  - **`suggestion` is a small exact fix or nothing.** The exact replacement for `startLine..line`,
+    posted as a GitHub `suggestion` block, kept only on an inline finding and dropped when it holds
+    a backtick fence (it would close the block), is empty (it would DELETE the lines on one click),
+    or passes `MAX_SUGGESTION_LINES`. The remark then stays a plain comment on its line.
+  - **Every line comment goes through `scrubBody` and `escapeComments`**, like the body: nothing
+    the model writes reaches GitHub unscrubbed. A suggestion is posted only if cleaning leaves it
+    **unchanged**, because inside the block every character is code applied in one click, and a
+    path rewritten to `<path>` would be a fix that breaks the file.
+  - **The body names the placed remarks by id** (`On the changed lines: F-1a2b (blocking).`) and
+    does not repeat them; the `review-sha` marker stays in the body. The tab's "What would be
+    posted" shows the body and then each comment under its place (`describePost`), and the review
+    column marks a finding `on the line`.
+  - **`questions` are never posted.** What the run could not judge (a business rule, an intended
+    behaviour) is stored and shown to the reader; asked publicly in the reviewer's name, it would be
+    a question the reviewer did not choose to ask.
 - **A submitted GitHub review cannot be deleted.** There is no API for it: the text stays in the
   timeline and it is already in everyone's inbox. `dismissReview` does the two calls that are the
   closest thing to an undo, dismissing the state and replacing the body, and they are one function

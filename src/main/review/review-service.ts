@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   BotFinding,
+  PullFinding,
   PullReview,
   PullReviewProgress,
   PullReviewState,
@@ -11,7 +12,17 @@ import type { AgentProfile } from '@shared/agent-profile.js';
 import { reviewKey } from '@shared/pull-review.js';
 import { PR_FILE_SOFT_LIMIT } from '@shared/pull-review.js';
 import { readProgress } from '../agent/agent-progress.js';
-import { buildReviewBody, readMarkerSha } from './review-body.js';
+import {
+  buildInlineComments,
+  buildReviewBody,
+  buildReviewPayload,
+  describePost,
+  foldIntoBody,
+  isPlaced,
+  readMarkerSha,
+  type ReviewPayload,
+} from './review-body.js';
+import { commentableRanges } from './review-diff.js';
 import { PER_PR_TIMEOUT_MS, RUN_TIMEOUT_MS } from './review-limits.js';
 import { parseReview } from './review-parse.js';
 import { buildReviewPrompt } from './review-prompt.js';
@@ -79,6 +90,13 @@ export interface ReviewPorts {
     headSha: string,
     body: string,
   ) => Promise<string>;
+  /** Writes a whole review request to disk and hands back its path, for `submitReview`. */
+  readonly writePayload: (
+    slug: string,
+    number: number,
+    headSha: string,
+    payload: ReviewPayload,
+  ) => Promise<string>;
   readonly retract: (input: {
     slug: string;
     number: number;
@@ -86,13 +104,7 @@ export interface ReviewPorts {
     reason: string;
     replacementPath: string | null;
   }) => Promise<WriteOutcome>;
-  readonly submitReview: (input: {
-    slug: string;
-    number: number;
-    headSha: string;
-    event: ReviewEvent;
-    bodyPath: string;
-  }) => Promise<WriteOutcome>;
+  readonly submitReview: (input: { slug: string; number: number; payloadPath: string }) => Promise<WriteOutcome>;
 }
 
 export class PullReviewService {
@@ -265,6 +277,7 @@ export class PullReviewService {
       verdict: 'unclear',
       summary: '',
       findings: [],
+      questions: [],
       changedFiles: pull.changedFiles,
       oversized: pull.changedFiles > PR_FILE_SOFT_LIMIT,
       postable: false,
@@ -348,6 +361,9 @@ export class PullReviewService {
     const parsed = parseReview({
       answer: answer.answer,
       changedPaths: this.ports.patchPaths(patch.value),
+      // Read here, while the patch is at hand: a card answered an hour later posts the remarks
+      // without it, so where each one goes is decided once and stored with it.
+      commentable: commentableRanges(patch.value),
     });
 
     return {
@@ -361,6 +377,7 @@ export class PullReviewService {
       verdict: parsed.verdict,
       summary: parsed.summary,
       findings: parsed.findings,
+      questions: parsed.questions,
       changedFiles: detail.value.changedFiles,
       oversized: detail.value.changedFiles > PR_FILE_SOFT_LIMIT,
       // Re-derived from the fresh read, never from the three-minute-old poll.
@@ -413,21 +430,26 @@ export class PullReviewService {
     await this.submit(review, action.event, login);
   }
 
-  /** The write itself, shared by the run and by the three buttons. */
+  /**
+   * The write itself, shared by the run, the three buttons and the cards.
+   *
+   * One request carries the body, the state and every comment on a line. When GitHub refuses it with
+   * a 422 and some remarks were on lines, it is sent ONCE more with every remark in the body: a 422
+   * is a refusal that created nothing, so the second call cannot post twice, and the likeliest cause
+   * is a line GitHub would not resolve, which the folded version no longer names. A refusal for any
+   * other reason simply comes back the same way, one call later. A timeout is never retried.
+   */
   private async submit(
     review: PullReview,
     event: ReviewEvent,
     login: string,
-  ): Promise<WriteOutcome> {
-    const body = this.bodyFor(review);
-    const bodyPath = await this.ports.writeBody(review.slug, review.number, review.headSha, body);
-    const outcome = await this.ports.submitReview({
-      slug: review.slug,
-      number: review.number,
-      headSha: review.headSha,
-      event,
-      bodyPath,
-    });
+  ): Promise<{ outcome: WriteOutcome; folded: boolean }> {
+    let outcome = await this.post(review, event, review.findings);
+    let folded = false;
+    if (outcome.kind === 'failed' && outcome.status === 422 && review.findings.some(isPlaced)) {
+      folded = true;
+      outcome = await this.post(review, event, foldIntoBody(review.findings));
+    }
 
     if (outcome.kind === 'posted') {
       this.store.save({
@@ -439,7 +461,7 @@ export class PullReviewService {
           url: outcome.url,
           reviewId: outcome.reviewId,
         },
-        error: null,
+        error: folded ? FOLDED_NOTE : null,
       });
     } else {
       /*
@@ -459,7 +481,30 @@ export class PullReviewService {
     this.push();
     // `login` is unused past the gate, and kept in the signature so a caller cannot forget it exists.
     void login;
-    return outcome;
+    return { outcome, folded };
+  }
+
+  /** One request: the body and the line comments of these findings, written to a file, then sent. */
+  private async post(
+    review: PullReview,
+    event: ReviewEvent,
+    findings: readonly PullFinding[],
+  ): Promise<WriteOutcome> {
+    const workspaceRoot = this.settings().workspaceRoot;
+    const payload = buildReviewPayload({
+      headSha: review.headSha,
+      event,
+      body: buildReviewBody({
+        summary: review.summary,
+        findings,
+        headSha: review.headSha,
+        workspaceRoot,
+        carriedOver: [],
+      }),
+      comments: buildInlineComments(findings, workspaceRoot),
+    });
+    const payloadPath = await this.ports.writePayload(review.slug, review.number, review.headSha, payload);
+    return this.ports.submitReview({ slug: review.slug, number: review.number, payloadPath });
   }
 
   /**
@@ -555,14 +600,13 @@ export class PullReviewService {
       return { ok: false, message: action.reason };
     }
 
-    const bodyPath = await this.ports.writeBody(slug, number, detail.headSha, '');
-    const outcome = await this.ports.submitReview({
+    const payloadPath = await this.ports.writePayload(
       slug,
       number,
-      headSha: detail.headSha,
-      event: 'APPROVE',
-      bodyPath,
-    });
+      detail.headSha,
+      buildReviewPayload({ headSha: detail.headSha, event: 'APPROVE', body: '', comments: [] }),
+    );
+    const outcome = await this.ports.submitReview({ slug, number, payloadPath });
     switch (outcome.kind) {
       case 'posted':
         return { ok: true, message: `Approved #${number} at ${detail.headSha.slice(0, 7)}` };
@@ -639,10 +683,15 @@ export class PullReviewService {
     return this.push();
   }
 
-  /** The body of one stored review, or empty when there is none. What the tab asks for by key. */
+  /**
+   * What one stored review posts, or posted, or empty when there is none. What the tab asks for by
+   * key: the body, then each comment under the line it goes on.
+   */
   bodyOf(slug: string, number: number): string {
     const review = this.store.get(slug, number);
-    return review === undefined ? '' : this.bodyFor(review);
+    return review === undefined
+      ? ''
+      : describePost(this.bodyFor(review), buildInlineComments(review.findings, this.settings().workspaceRoot));
   }
 
   /** The body a review would post, or has posted. Built here so the tab can show it before it exists. */
@@ -687,3 +736,6 @@ export class PullReviewService {
 function now(): string {
   return new Date().toISOString();
 }
+
+/** What a row says once a 422 sent the remarks back into the body and that second post landed. */
+const FOLDED_NOTE = 'GitHub refused the remarks on their lines, so they were posted in the body';

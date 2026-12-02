@@ -335,8 +335,26 @@ describe('the review body', () => {
     buildReviewBody({
       summary: 'Two things worth fixing before this goes in.',
       findings: [
-        { id: 'F-1111', path: 'src/list.component.ts', line: 44, blocking: true, body: 'Coerces the value.' },
-        { id: 'F-2222', path: 'src/list.component.ts', line: null, blocking: false, body: 'Naming.' },
+        {
+          id: 'F-1111',
+          path: 'src/list.component.ts',
+          line: 44,
+          startLine: null,
+          blocking: true,
+          body: 'Coerces the value.',
+          inline: false,
+          suggestion: null,
+        },
+        {
+          id: 'F-2222',
+          path: 'src/list.component.ts',
+          line: null,
+          startLine: null,
+          blocking: false,
+          body: 'Naming.',
+          inline: false,
+          suggestion: null,
+        },
       ],
       headSha: 'a'.repeat(40),
       workspaceRoot: WORKSPACE,
@@ -556,31 +574,20 @@ describe('isReviewCurrent', () => {
  */
 describe('reviewArgs', () => {
   const body = 'Nasty: "quotes", `backticks`, $(rm -rf /), %PATH% and a newline\nhere.';
-  const args = reviewArgs({
-    slug: 'example-org/web-app',
-    number: 12,
-    headSha: 'a'.repeat(40),
-    event: 'REQUEST_CHANGES',
-    bodyPath: 'C:/tmp/body.md',
-  });
+  const args = reviewArgs({ slug: 'example-org/web-app', number: 12, payloadPath: 'C:/tmp/review.json' });
 
   it('never puts the body on the command line', () => {
     // It travels as bytes in a file, so nothing inside it can be read as an option or as syntax.
     expect(args.join('\0')).not.toContain(body);
-    expect(args.join('\0')).toContain('body=@C:/tmp/body.md');
+    expect(args.join('\0')).not.toContain('body=');
+    expect(args.slice(args.indexOf('--input'), args.indexOf('--input') + 2)).toEqual(['--input', 'C:/tmp/review.json']);
   });
 
-  it('carries the event and the body in ONE call', () => {
+  it('is ONE call, so the text, the state and the line comments land together or not at all', () => {
     // Locks out the two-step version (`gh pr comment` then `gh pr review`), which is the one that
     // can half-fail: text posted, merge unblocked.
-    expect(args).toContain('event=REQUEST_CHANGES');
-    expect(args.filter((arg) => arg.startsWith('body=@'))).toHaveLength(1);
-  });
-
-  it('pins the review to the sha that was read', () => {
-    // `gh pr review` has no such option, so a review landing after a push would be attributed to a
-    // commit nobody reviewed.
-    expect(args).toContain(`commit_id=${'a'.repeat(40)}`);
+    expect(args.slice(0, 4)).toEqual(['api', '--method', 'POST', 'repos/example-org/web-app/pulls/12/reviews']);
+    expect(args.filter((arg) => arg === '--input')).toHaveLength(1);
   });
 
   it('asks for the review id, which is the only thing that makes a review retractable', () => {

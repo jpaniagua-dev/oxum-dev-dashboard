@@ -1,6 +1,7 @@
 import type { BotFinding } from '@shared/contracts.js';
 import { PR_FILE_SOFT_LIMIT } from '@shared/pull-review.js';
-import { MAX_PATCH_BYTES } from './review-limits.js';
+import { annotatePatch } from './review-diff.js';
+import { MAX_PATCH_BYTES, MAX_SUGGESTION_LINES } from './review-limits.js';
 
 /**
  * The prompt handed to the review run, and the shape of the answer it must send back.
@@ -28,18 +29,21 @@ export interface ReviewPromptInput {
 }
 
 /**
- * Cuts a patch down to what a prompt can carry, and says that it cut.
+ * Cuts a patch down to what a prompt can carry, numbers its lines, and says when it cut.
  *
  * The run refuses a pull request over `MAX_PATCH_BYTES` outright rather than reviewing part of it,
  * so this only ever trims the tail of one that passed the cap: it is a safety net against a patch
  * whose size was read from `changedFiles` rather than from its bytes. Announced in the text for the
  * reason `trimDescription` announces its own cut, a model reading an extract must know it is one.
+ *
+ * Cut before it is numbered, so the cap still counts the bytes of the diff and not of the numbers
+ * added to it: a patch just under the cap must not be truncated by its own annotation.
  */
 export function trimPatch(patch: string): string {
   if (patch.length <= MAX_PATCH_BYTES) {
-    return patch;
+    return annotatePatch(patch);
   }
-  return `${patch.slice(0, MAX_PATCH_BYTES)}\n\n[patch truncated: it is larger than this review can carry]`;
+  return `${annotatePatch(patch.slice(0, MAX_PATCH_BYTES))}\n\n[patch truncated: it is larger than this review can carry]`;
 }
 
 export function buildReviewPrompt(input: ReviewPromptInput): string {
@@ -136,6 +140,10 @@ export function buildReviewPrompt(input: ReviewPromptInput): string {
   lines.push(
     'THE PATCH',
     '',
+    'Every line inside a hunk starts with its number in the NEW version of the file, then "|", then',
+    'the line exactly as git prints it (" " unchanged, "+" added, "-" deleted). A deleted line has no',
+    'number: it does not exist in the new file and nothing can be said on it.',
+    '',
     trimPatch(input.patch),
     '',
     'ANSWER',
@@ -149,12 +157,32 @@ export function buildReviewPrompt(input: ReviewPromptInput): string {
     '    {',
     '      "path": "path exactly as the patch spells it, or \\"\\" for the pull request as a whole",',
     '      "line": 44,',
+    '      "startLine": 42,',
     '      "title": "five words naming the point",',
     '      "blocking": true,',
-    '      "body": "one or two sentences: what is wrong and what to do instead"',
+    '      "body": "one or two sentences: what is wrong and what to do instead",',
+    '      "suggestion": "the exact text that replaces lines 42 to 44"',
     '    }',
-    '  ]',
+    '  ],',
+    '  "questions": ["what you could not judge from the code alone"]',
     '}',
+    '',
+    'Placing a finding:',
+    '',
+    '- "line" is the number printed before "|" on the last line the remark is about. Copy it from the',
+    '  patch; never compute it from the hunk headers. It is a line of the NEW file.',
+    '- "startLine" is optional: the first line when the remark covers several lines of ONE hunk. Leave',
+    '  it out for a single line.',
+    '- A remark about the change as a whole, or about something no numbered line shows, takes',
+    '  "line": null. It is then written in the review body instead of on a line.',
+    '- "suggestion" is optional, and only for a small exact fix: the complete text that should stand',
+    '  in place of lines startLine to line (or of line alone), with its indentation, ready to be',
+    `  applied as it is, ${String(MAX_SUGGESTION_LINES)} lines at most. Leave it out whenever the fix needs a judgement,`,
+    '  touches another place too, or you are not certain of every character. Never put a code fence',
+    '  in it.',
+    '- "questions" is optional: what you could not judge from the code alone, such as the intended',
+    '  behaviour or a business rule. They are shown to the reviewer and never posted. Leave it out',
+    '  when you have none, and do not turn a remark you are sure of into a question.',
     '',
     'Choosing the verdict:',
     '',

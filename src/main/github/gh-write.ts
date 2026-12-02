@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawnOffThread } from '../spawn/spawn-pool.js';
 import { AppPaths } from '../store/paths.js';
-import type { ReviewEvent } from '../review/review-gate.js';
+import type { ReviewPayload } from '../review/review-body.js';
 
 /**
  * The only place in this application that writes to GitHub.
@@ -34,7 +34,8 @@ const GH_ENV = {
  */
 export type WriteOutcome =
   | { readonly kind: 'posted'; readonly reviewId: number; readonly url: string }
-  | { readonly kind: 'failed'; readonly message: string }
+  /** `status` is GitHub's HTTP status when `gh` named one: a 422 is a refusal that created nothing. */
+  | { readonly kind: 'failed'; readonly message: string; readonly status?: number }
   | { readonly kind: 'unknown'; readonly message: string };
 
 /**
@@ -64,49 +65,54 @@ export async function writeReviewBody(
 }
 
 /**
+ * Writes a review request to disk and hands back its path, kept like `writeReviewBody`'s files.
+ *
+ * JSON rather than Markdown because a review with comments on its lines is a document, not one
+ * text: the body, the event, the commit and every comment travel together through `--input`. The
+ * reason the body goes through a file is unchanged, and so is the reason the file is kept.
+ */
+export async function writeReviewPayload(
+  slug: string,
+  number: number,
+  headSha: string,
+  payload: ReviewPayload,
+): Promise<string> {
+  const folder = AppPaths.reviewBodies();
+  await mkdir(folder, { recursive: true });
+  const name = `${slug.replace('/', '-')}-${number}-${headSha.slice(0, 12)}-${Date.now()}.json`;
+  const path = join(folder, name);
+  await writeFile(path, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  return path;
+}
+
+/**
  * Submits a review to GitHub.
  *
  * `gh api` and not `gh pr review`, for four reasons that all matter:
  *
  * - **The comment and the review state are one call.** `gh pr comment` followed by `gh pr review`
  *   is the version that can half-fail, leaving the text posted and the merge unblocked. Here that
- *   state does not exist.
+ *   state does not exist, and the comments on the lines are part of the same call.
  * - **`commit_id` pins the review to the sha that was actually read.** `gh pr review` has no such
  *   option, so a review landing a second after a push would be silently attributed to a commit
  *   nobody reviewed. With it, GitHub itself shows which commit the review is about.
  * - **The review id comes back**, and it is the only thing that makes a review dismissable or
  *   retractable afterwards. A submitted review cannot be deleted; without its id, not even the
  *   recovery that does exist is reachable.
- * - **The body goes in with `-F body=@file`**, so `gh` reads the bytes and does the JSON encoding.
+ * - **The request goes in with `--input <file>`**, so `gh` sends the bytes of a JSON document this
+ *   app wrote, and nothing the model said is ever an argument.
  *
- * Never retried. See `WriteOutcome`.
+ * Never retried here. See `WriteOutcome`, and the one retry the service allows on a 422.
  */
 export async function submitReview(input: {
   readonly slug: string;
   readonly number: number;
-  readonly headSha: string;
-  readonly event: ReviewEvent;
-  readonly bodyPath: string;
+  readonly payloadPath: string;
 }): Promise<WriteOutcome> {
-  const args = [
-    'api',
-    '--method',
-    'POST',
-    `repos/${input.slug}/pulls/${input.number}/reviews`,
-    '-f',
-    `commit_id=${input.headSha}`,
-    '-f',
-    `event=${input.event}`,
-    '-F',
-    `body=@${input.bodyPath}`,
-    '--jq',
-    '{id: .id, url: .html_url}',
-  ];
-
   try {
     const { stdout } = await spawnOffThread({
       file: 'gh',
-      args,
+      args: reviewArgs(input),
       timeout: TIMEOUT_MS,
       maxBuffer: 1024 * 1024,
       env: GH_ENV,
@@ -138,21 +144,15 @@ export async function submitReview(input: {
 export function reviewArgs(input: {
   readonly slug: string;
   readonly number: number;
-  readonly headSha: string;
-  readonly event: ReviewEvent;
-  readonly bodyPath: string;
+  readonly payloadPath: string;
 }): string[] {
   return [
     'api',
     '--method',
     'POST',
     `repos/${input.slug}/pulls/${input.number}/reviews`,
-    '-f',
-    `commit_id=${input.headSha}`,
-    '-f',
-    `event=${input.event}`,
-    '-F',
-    `body=@${input.bodyPath}`,
+    '--input',
+    input.payloadPath,
     '--jq',
     '{id: .id, url: .html_url}',
   ];
@@ -243,9 +243,9 @@ export async function dismissReview(input: {
  *
  * A killed process or a dead worker means the request may have been sent, so the outcome is
  * `unknown` and the caller does nothing about it. Everything else is a refusal `gh` reported, which
- * means nothing was written.
+ * means nothing was written. Exported for the test that pins the 422 the service may retry on.
  */
-function classify(error: unknown): WriteOutcome {
+export function classify(error: unknown): WriteOutcome {
   if (typeof error === 'object' && error !== null) {
     const failure = error as {
       killed?: unknown;
@@ -256,12 +256,15 @@ function classify(error: unknown): WriteOutcome {
     if (failure.killed === true) {
       return { kind: 'unknown', message: 'The call timed out: it may have reached GitHub' };
     }
+    const status = httpStatus(failure.stderr);
+    const withStatus = status === null ? {} : { status };
     if (typeof failure.stdout === 'string' && failure.stdout.includes('"message"')) {
       try {
         const parsed: unknown = JSON.parse(failure.stdout);
         const message = (parsed as { message?: unknown }).message;
         if (typeof message === 'string' && message.length > 0) {
-          return { kind: 'failed', message };
+          const errors = (parsed as { errors?: unknown }).errors;
+          return { kind: 'failed', message: withDetails(message, errors), ...withStatus };
         }
       } catch {
         // Not JSON after all; fall through.
@@ -274,11 +277,45 @@ function classify(error: unknown): WriteOutcome {
       if (first.includes('command runner')) {
         return { kind: 'unknown', message: first };
       }
-      return { kind: 'failed', message: first };
+      return { kind: 'failed', message: first, ...withStatus };
     }
     if (typeof failure.message === 'string' && failure.message.length > 0) {
       return { kind: 'failed', message: failure.message };
     }
   }
   return { kind: 'failed', message: String(error) };
+}
+
+/** The HTTP status `gh api` names on stderr (`gh: Validation Failed (HTTP 422)`), or `null`. */
+function httpStatus(stderr: unknown): number | null {
+  if (typeof stderr !== 'string') {
+    return null;
+  }
+  const found = /\(HTTP (\d{3})\)/.exec(stderr);
+  return found === null ? null : Number(found[1]);
+}
+
+/**
+ * GitHub's message with the reasons it lists, when it lists any.
+ *
+ * A refused review says `Unprocessable Entity` on its own, and the half worth reading is in
+ * `errors` (`Line could not be resolved`): that sentence is what tells a line comment the diff does
+ * not show from any other refusal, on the row and on the card.
+ */
+function withDetails(message: string, errors: unknown): string {
+  if (!Array.isArray(errors)) {
+    return message;
+  }
+  const details = errors
+    .map((entry: unknown) => {
+      if (typeof entry === 'string') {
+        return entry;
+      }
+      const detail = (entry ?? {}) as { message?: unknown; code?: unknown; field?: unknown };
+      return typeof detail.message === 'string'
+        ? detail.message
+        : [detail.field, detail.code].filter((part): part is string => typeof part === 'string').join(' ');
+    })
+    .filter((detail) => detail.length > 0);
+  return details.length === 0 ? message : `${message}: ${details.join('; ')}`;
 }

@@ -126,10 +126,15 @@ export function renderReviewOverview(
       const block = createElement('div', {
         className: `pulls__finding${finding.blocking ? ' pulls__finding--blocking' : ''}`,
       });
+      const lines =
+        finding.line === null
+          ? ''
+          : `:${finding.startLine === null ? '' : `${finding.startLine}-`}${finding.line}`;
+      // Said, because the body shown below no longer carries the remarks that go on their lines.
       const where =
         finding.path.length === 0
           ? finding.id
-          : `${finding.id} · ${finding.path}${finding.line === null ? '' : `:${finding.line}`}`;
+          : `${finding.id} · ${finding.path}${lines}${finding.inline ? ' · on the line' : ''}`;
       block.append(createElement('span', { className: 'pulls__finding-where', text: where }));
       block.append(createElement('span', { text: finding.body }));
       host.append(block);
