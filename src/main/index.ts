@@ -364,12 +364,15 @@ async function bootstrap(): Promise<void> {
   let automationRefusals: readonly string[] = [];
   const automationState = (): AutomationState => {
     const data = automationStore.all();
+    // A recovered file is said where the rules are, in the warning box, for the whole run: rules
+    // that came back from an older copy, or not at all, must not look like the ones last saved.
+    const recovery = automationStore.recovery();
     return {
       rules: data.rules,
       ledger: data.ledger,
       lastRun: data.lastRun,
       recent: automationRecent,
-      refusals: automationRefusals,
+      refusals: recovery === null ? automationRefusals : [recovery, ...automationRefusals],
     };
   };
   const pushAutomations = (): AutomationState => {

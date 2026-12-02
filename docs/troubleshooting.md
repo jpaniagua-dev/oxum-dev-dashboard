@@ -20,6 +20,7 @@
 | Explorer search says it needs a git repository | the project folder is not a repository | the field still filters the open folder; search works in a git repository |
 | No "new version" button though one is out | the check is off, or GitHub was unreachable | Settings → General; the check runs again every six hours |
 | A local ticket does not appear | its file has no valid `key`, or another file uses it | the tab lists the file as a problem; fix its header |
+| The Rules tab says `automations.json` could not be read | the file was damaged (a hand edit, a disk fault, an older build killed mid-write) | the damaged file is kept beside it as `automations.unreadable-<date>.json`, and the rules come from `automations.last-good.json` when it exists; repair or copy back what you need while the app is closed |
 
 Settings are in `%APPDATA%\oxum-dev-dashboard\settings.json`. Keep a copy before editing it by hand:
 an invalid value is replaced by its default when the app reads it.

@@ -53,6 +53,22 @@ exceptions:
   probe `localhost` and never `127.0.0.1`, since Angular servers only listen on IPv6; and the array
   wrapping of PowerShell 5.1).
 - **Confirm before quitting** while owned processes are running: they die with the app.
+- ⚠️ **A store file is written through `atomicWriteFile`, and an unreadable one is never read as
+  empty.** Every rule vanished on the 15.0.0 install: `AutomationStore.save` used a plain
+  `writeFile` (truncate, then write), the runner rewrites `automations.json` on every tick, and an
+  installer force-closing the app between the two left a broken file; `load` read it as "no rules
+  yet" and the next tick wrote `{"rules": []}` over it. Now, in `automation-store.ts`:
+  - `save` is atomic, so a kill leaves the previous file or the new one, never half of one.
+  - **Missing** is a first launch and starts empty. **Unreadable** (not JSON, half a file, or no
+    `rules` array, `readAutomationsText`) is moved aside to `automations.unreadable-<stamp>.json`
+    before anything can write, or copied there when a rename is refused. When neither works, the
+    store holds every write in memory until the next launch (`frozen`, the vault's rule: bytes this
+    app cannot read may still be recoverable).
+  - Each launch that reads the file whole copies it to `automations.last-good.json`, and an
+    unreadable file falls back to that copy. A copy per launch, not per save: atomic saves already
+    cover a kill, and the copy is for what they cannot (a hand edit, a disk fault).
+  - What the launch did is said in the Rules tab's warning box for the whole run
+    (`AutomationStore.recovery`), not only in a log an installed build never shows.
 - **The renderer stays sandboxed**: no `fs`, no `child_process`, locked CSP, DOM built with
   `textContent` (branch names, errors and PR titles all come from outside).
 - **A new feature is designed to be distributable, not to run on one machine.** Decided on

@@ -1499,7 +1499,10 @@ export interface AutomationState {
   readonly lastRun: Readonly<Record<string, string>>;
   /** What the last tick ran, newest first, capped for display. */
   readonly recent: readonly string[];
-  /** Why something did not run. Cleared by the next tick that runs cleanly. */
+  /**
+   * Why something did not run, cleared by the next tick that runs cleanly; first, for the whole run,
+   * what the launch had to do to an unreadable `automations.json`.
+   */
   readonly refusals: readonly string[];
 }
 
