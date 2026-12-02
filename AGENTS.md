@@ -3092,6 +3092,38 @@ to files, and the app reads them (`shared/agent-state.ts`, `main/terminal/agent-
   ended would otherwise raise it, and a count that rises for finished work is one the reader learns
   to ignore.
 
+## Ticket tags: what an agent concluded about each ticket
+
+Added on 2026-12-02, on request: the reader wanted to know, on the Tickets tab and before `Work on
+this`, whether a session can carry a ticket alone and which side of the stack it touches, without
+opening it. The agent that takes a newly assigned ticket in charge already decides exactly that; it
+now writes it down, and this app shows it (`shared/ticket-tags.ts`,
+`main/jira/ticket-tag-watcher.ts`).
+
+- **The app reads tags and never writes one.** Every terminal inherits `OXUM_TICKET_TAGS_DIR`
+  (`AppPaths.ticketTags()`), the decisions folder's arrangement: an agent writes `<KEY>.json`
+  (`version`, `key`, `agent`, `side`, `estimate`, `repo`, `why`, `at`) and knows nothing else
+  about this app. Classifying a ticket is a skill's judgement, so the app only displays it.
+- **A file is believed only whole and about its own ticket.** `readTicketTag` refuses an unknown
+  version, verdict or side, and a record whose `key` is not the one its file name carries: a file
+  copied under another name would put one ticket's verdict on another ticket's row. Optional
+  facts that are wrong (`estimate`, `repo`, `why`) are dropped, not the tag.
+- **A poll, every 5 s, and a push only on a change**, for the agent-state watcher's reasons: a few
+  small files cost nothing, and `fs.watch` is silent on the cases it misses. A missing folder is
+  no tag at all.
+- **The tag took the place of the type column** (`Story`, `Bug`, `Task`), which its reader did not
+  use (same request). On a row: the verdict's pill, then the side in plain text; on a card, the
+  same under the summary. The type stays in the tooltip. A ticket no agent tagged shows nothing:
+  most rows of a team board are other people's tickets, and a "not tagged" on each would be
+  noise.
+- **Four verdicts, coloured by what they ask of the reader**: `Agent 100%` (`ok`) a session can go
+  up to the owner's visual check alone; `Needs you` (`info`) a decision, a backend service to
+  start or a size to cut is the owner's; `Unclear` (`neutral`); `Blocked` (`busy`). The tooltip
+  is the agent's one line (`why`), then repository, estimate and date (`describeTag`).
+- **A tag can be stale, and says when it was written.** It is a verdict at a moment, like a note;
+  nothing here compares it with the ticket's last update, and the date in the tooltip is what
+  tells the reader how old it is.
+
 ## Today tab: what is waiting, one card per source
 
 Added after 11.0.0, on request: one tab answering "what is waiting for me" across pull requests,

@@ -88,6 +88,13 @@ export const AppPaths = {
    */
   agentState: (): string => join(app.getPath('userData'), 'agent-state'),
   /**
+   * What an agent concluded about each ticket, one `<KEY>.json` per ticket, shown in the Tickets tab.
+   *
+   * Written by the agents, read by this app, the same arrangement again, handed to every terminal as
+   * `OXUM_TICKET_TAGS_DIR`.
+   */
+  ticketTags: (): string => join(app.getPath('userData'), 'ticket-tags'),
+  /**
    * Bodies posted to pull requests, one file per review.
    *
    * Written before the post and **kept after it**, exactly like a commit message and for the same

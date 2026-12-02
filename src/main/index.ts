@@ -70,6 +70,7 @@ import { AgentSessionStore } from './terminal/agent-session-store.js';
 import { restoreAgentSessions } from './terminal/agent-restore.js';
 import { ConversationTracker } from './terminal/conversation-tracker.js';
 import { AgentStateWatcher } from './terminal/agent-state-watcher.js';
+import { TicketTagWatcher } from './jira/ticket-tag-watcher.js';
 import { ensureDirectory } from './store/atomic-write.js';
 import { prepareConversation, stopCodexPreparations, type PreparedConversation } from './terminal/codex-conversation.js';
 import { agentRecordsFrom } from '@shared/agent-sessions.js';
@@ -126,6 +127,8 @@ async function bootstrap(): Promise<void> {
   process.env['OXUM_DECISIONS_DIR'] = AppPaths.decisions();
   // The same arrangement for the agents' Claude Code hook, which says when each one waits for you.
   process.env['OXUM_AGENT_STATE_DIR'] = AppPaths.agentState();
+  // And for the verdict an agent writes on each ticket, which the Tickets tab shows on its row.
+  process.env['OXUM_TICKET_TAGS_DIR'] = AppPaths.ticketTags();
 
   const settingsStore = new SettingsStore(AppPaths.settings());
   const settings = await settingsStore.load();
@@ -911,6 +914,7 @@ async function bootstrap(): Promise<void> {
     vaultState,
     pushVault,
     decisions: () => decisionService,
+    ticketTags: () => ticketTagWatcher,
     extensions: () => extensionsService,
     explorer: () => explorerService,
     editors: () => editorWindows,
@@ -1173,6 +1177,13 @@ async function bootstrap(): Promise<void> {
   });
   agentStateWatcher.start();
 
+  // The agents' verdict on each ticket. Created here so an agent never has to.
+  await ensureDirectory(AppPaths.ticketTags()).catch(() => undefined);
+  const ticketTagWatcher = new TicketTagWatcher(AppPaths.ticketTags(), (state) => {
+    dashboardWindow.send(IpcChannel.TicketTagsChanged, state);
+  });
+  ticketTagWatcher.start();
+
   const window = await dashboardWindow.create({
     preloadPath: preloadPath(),
     backgroundColor: themeController.backgroundColor(),
@@ -1229,6 +1240,7 @@ async function bootstrap(): Promise<void> {
     }
     conversationTracker.stop();
     agentStateWatcher.stop();
+    ticketTagWatcher.stop();
     projectMonitor.stop();
     pullMonitor.stop();
     jiraMonitor.stop();

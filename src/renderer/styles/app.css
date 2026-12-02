@@ -6410,12 +6410,12 @@ textarea.tickets__input {
  */
 .tickets__list {
   display: grid;
-  grid-template-columns: max-content 48px 92px minmax(0, 1fr) 64px 130px;
+  grid-template-columns: max-content 48px 92px minmax(0, 1fr) max-content 130px;
   row-gap: 1px;
 }
 
 .tickets__list--mine {
-  grid-template-columns: max-content 48px 92px minmax(0, 1fr) 64px;
+  grid-template-columns: max-content 48px 92px minmax(0, 1fr) max-content;
 }
 
 .tickets__row {
@@ -6442,12 +6442,25 @@ textarea.tickets__input {
   white-space: nowrap;
 }
 
-.tickets__row-type {
-  overflow: hidden;
-  text-overflow: ellipsis;
+/*
+ * What an agent concluded about the ticket: the verdict's pill, then the side in plain text. The
+ * column is `max-content` like the status, and empty on a row no agent tagged, so a board of other
+ * people's tickets keeps its summaries wide.
+ */
+.ticket-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
+}
+
+.ticket-tag__side {
   color: var(--text-faint);
   font-size: var(--font-sm);
+}
+
+.card__tag {
+  margin-top: 2px;
 }
 
 .tickets__row .card__assignee {

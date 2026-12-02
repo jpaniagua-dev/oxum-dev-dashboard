@@ -104,6 +104,7 @@ import type { TagPalette } from './ui/tags.js';
 import { buildTagFilter } from './ui/tags.js';
 import { DecisionsPanel } from './ui/decisions-panel.js';
 import { awaitsAnswer, countAwaiting, titleWithCount, type DecisionsState } from '@shared/decisions.js';
+import type { TicketTagsState } from '@shared/ticket-tags.js';
 import { waitingRows } from '@shared/agent-state.js';
 import { loadRestoredStrip, StripTabs } from './ui/strip-tabs.js';
 import { TerminalPane } from './ui/terminal-pane.js';
@@ -234,6 +235,7 @@ class App {
   /** What the feedback watcher recorded about each unattended run. Empty until the first read. */
   private autoRuns: AutoRunRecord[] = [];
   private decisions: DecisionsState | null = null;
+  private ticketTags: TicketTagsState = { tags: {} };
   private decisionsPanel: DecisionsPanel | null = null;
   /** Repaints the Decisions tab every minute while it lists waiting agents and is looked at. */
   private decisionsClock: ReturnType<typeof setInterval> | null = null;
@@ -651,6 +653,15 @@ class App {
     void window.api.readDecisions().then((state) => {
       this.decisions = state;
       this.renderDecisions();
+    });
+    // The agents' verdict on each ticket, drawn on its row of the Tickets tab.
+    window.api.onTicketTagsChanged((state) => {
+      this.ticketTags = state;
+      this.renderJira();
+    });
+    void window.api.readTicketTags().then((state) => {
+      this.ticketTags = state;
+      this.renderJira();
     });
     window.api.onTerminalsChanged((sessions) => {
       /*
@@ -1362,6 +1373,7 @@ class App {
         layout: this.ticketsLayout,
         draft: this.ticketDraft,
         draftError: this.ticketDraftError,
+        tags: this.ticketTags.tags,
       },
       {
         onOpen: (url) => void window.api.openExternal(url),

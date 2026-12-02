@@ -12,6 +12,7 @@ import type {
 import type { LocalTicketDraft, LocalTicketResult, LocalTicketsState } from './local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from './vault.js';
 import type { DecisionResult, DecisionsState } from './decisions.js';
+import type { TicketTagsState } from './ticket-tags.js';
 import type { AgentWaiting } from './agent-state.js';
 import type { TodayChannels, TodayDigestState } from './today.js';
 import type { TipeeState } from './tipee.js';
@@ -2399,6 +2400,10 @@ export const IpcChannel = {
   DecisionDismiss: 'decisions:dismiss',
   /** on: (state: DecisionsState) => void, pushed whenever the folder's open cards change */
   DecisionsChanged: 'decisions:changed',
+  /** invoke: () => TicketTagsState, the verdict agents wrote on each ticket */
+  TicketTagsRead: 'ticket-tags:read',
+  /** on: (state: TicketTagsState) => void, pushed whenever the folder's tags change */
+  TicketTagsChanged: 'ticket-tags:changed',
   /**
    * on: (notice: GitNotice) => void
    *
@@ -2886,6 +2891,9 @@ export interface RendererApi {
   /** Closes one card without an answer; an agent waiting on it stops. */
   dismissDecision(id: string): Promise<DecisionResult>;
   onDecisionsChanged(listener: (state: DecisionsState) => void): () => void;
+  /** The verdict agents wrote on each ticket, read from their folder. */
+  readTicketTags(): Promise<TicketTagsState>;
+  onTicketTagsChanged(listener: (state: TicketTagsState) => void): () => void;
   /** What both coding agents have installed. Read on demand, never polled. */
   readExtensions(): Promise<ExtensionsView>;
   /** One folder of a project, `''` being its root. */

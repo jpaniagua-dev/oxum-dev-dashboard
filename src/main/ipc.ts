@@ -190,6 +190,8 @@ import {
 } from './git/native-worktree.js';
 import type { DecisionResult, DecisionsState } from '@shared/decisions.js';
 import type { DecisionService } from './decisions/decision-service.js';
+import type { TicketTagWatcher } from './jira/ticket-tag-watcher.js';
+import type { TicketTagsState } from '@shared/ticket-tags.js';
 import {
   LOCAL_KEY_PREFIX,
   readDraft,
@@ -227,6 +229,7 @@ export interface IpcDependencies {
   /** Pushes the vault to the dashboard after a change. Routed, never broadcast: see the channel. */
   readonly pushVault: () => VaultState;
   readonly decisions: () => DecisionService;
+  readonly ticketTags: () => TicketTagWatcher;
   readonly extensions: () => ExtensionsService;
   readonly explorer: () => ExplorerService;
   readonly editors: () => EditorWindows;
@@ -2206,6 +2209,7 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
   ipcMain.handle(IpcChannel.DecisionsRead, async (): Promise<DecisionsState> =>
     deps.decisions().refresh(),
   );
+  ipcMain.handle(IpcChannel.TicketTagsRead, async (): Promise<TicketTagsState> => deps.ticketTags().tick());
   ipcMain.handle(
     IpcChannel.DecisionAnswer,
     async (_event, id: unknown, text: unknown): Promise<DecisionResult> => {

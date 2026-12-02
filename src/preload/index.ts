@@ -16,6 +16,7 @@ import type {
 } from '@shared/local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from '@shared/vault.js';
 import type { DecisionResult, DecisionsState } from '@shared/decisions.js';
+import type { TicketTagsState } from '@shared/ticket-tags.js';
 import type { TodayDigestState } from '@shared/today.js';
 import type { TipeeState } from '@shared/tipee.js';
 import {
@@ -494,6 +495,12 @@ const api: RendererApi = {
     const handler = (_event: unknown, state: DecisionsState): void => { listener(state); };
     ipcRenderer.on(IpcChannel.DecisionsChanged, handler);
     return () => ipcRenderer.off(IpcChannel.DecisionsChanged, handler);
+  },
+  readTicketTags: (): Promise<TicketTagsState> => ipcRenderer.invoke(IpcChannel.TicketTagsRead),
+  onTicketTagsChanged: (listener: (state: TicketTagsState) => void): (() => void) => {
+    const handler = (_event: unknown, state: TicketTagsState): void => { listener(state); };
+    ipcRenderer.on(IpcChannel.TicketTagsChanged, handler);
+    return () => ipcRenderer.off(IpcChannel.TicketTagsChanged, handler);
   },
 
   onAutomationsChanged: (listener: (state: AutomationState) => void): (() => void) => {
