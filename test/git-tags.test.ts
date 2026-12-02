@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createTag,
   deleteLocalTag,
@@ -13,12 +12,15 @@ import {
   tagRemote,
 } from '../src/main/git/git-tags.js';
 import { stopSpawnPool } from '../src/main/spawn/spawn-pool.js';
+import { buildFixture, copyFixture, type GitFixture } from './git-fixture.js';
 
 /*
- * Tags against a real repository with a real origin, rebuilt for every test: what is checked is what
- * git and a remote actually answer, and a pushed tag cannot be taken back from one test to the next.
+ * Tags against a real repository with a real origin, a fresh copy for every test: what is checked
+ * is what git and a remote actually answer, and a pushed tag cannot be taken back from one test to
+ * the next.
  */
 
+let template: GitFixture | null = null;
 let root = '';
 let repo = '';
 
@@ -26,26 +28,32 @@ function git(...args: string[]): string {
   return execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8' }).trim();
 }
 
-beforeEach(() => {
-  if (root !== '') {
-    rmSync(root, { recursive: true, force: true });
-  }
-  root = mkdtempSync(join(tmpdir(), 'oxum-tags-'));
-  const origin = join(root, 'origin.git');
-  repo = join(root, 'web-app');
-  execFileSync('git', ['init', '--bare', '--initial-branch=main', origin], { windowsHide: true });
-  execFileSync('git', ['clone', origin, repo], { windowsHide: true, stdio: 'pipe' });
-  git('config', 'user.email', 'dev@example.com');
-  git('config', 'user.name', 'Dev');
+beforeAll(() => {
+  const built = buildFixture('oxum-tags-template-');
+  repo = built.repo;
   writeFileSync(join(repo, 'a.ts'), 'const a = 1;\n', 'utf8');
   git('add', '.');
   git('commit', '-m', 'first');
   git('push', '-u', 'origin', 'main');
+  template = built;
+});
+
+beforeEach(() => {
+  if (root !== '') {
+    rmSync(root, { recursive: true, force: true });
+  }
+  if (template === null) {
+    throw new Error('The template repository was not built');
+  }
+  ({ root, repo } = copyFixture(template, 'oxum-tags-'));
 });
 
 afterAll(async () => {
   await stopSpawnPool();
   rmSync(root, { recursive: true, force: true });
+  if (template !== null) {
+    rmSync(template.root, { recursive: true, force: true });
+  }
 });
 
 describe('createTag', () => {

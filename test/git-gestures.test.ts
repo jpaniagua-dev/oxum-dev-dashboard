@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   checkoutBranch,
   checkoutRemoteBranch,
@@ -13,16 +13,17 @@ import {
   undoLastCommit,
 } from '../src/main/git/git-commands.js';
 import { stopSpawnPool } from '../src/main/spawn/spawn-pool.js';
+import { buildFixture, copyFixture, type GitFixture } from './git-fixture.js';
 
 /*
  * The three gestures the graph added: undo the last commit, check out a remote branch, merge a
- * dropped branch. Each one against a real repository with a real origin, rebuilt for every test:
- * they all move HEAD, and a test inheriting the previous one's HEAD would be testing the order.
+ * dropped branch. Each one against a real repository with a real origin, a fresh copy for every
+ * test: they all move HEAD, and a test inheriting the previous one's HEAD would be testing the order.
  */
 
+let template: GitFixture | null = null;
 let root = '';
 let repo = '';
-let origin = '';
 
 function git(...args: string[]): string {
   return execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8' }).trim();
@@ -34,25 +35,31 @@ function commit(file: string, content: string, subject: string): void {
   git('commit', '-m', subject);
 }
 
+beforeAll(() => {
+  const built = buildFixture('oxum-gestures-template-');
+  repo = built.repo;
+  commit('a.ts', 'const a = 1;\n', 'root');
+  commit('b.ts', 'const b = 1;\n', 'base');
+  git('push', '-u', 'origin', 'main');
+  template = built;
+});
+
 beforeEach(() => {
   if (root !== '') {
     rmSync(root, { recursive: true, force: true });
   }
-  root = mkdtempSync(join(tmpdir(), 'oxum-gestures-'));
-  origin = join(root, 'origin.git');
-  repo = join(root, 'web-app');
-  execFileSync('git', ['init', '--bare', '--initial-branch=main', origin], { windowsHide: true });
-  execFileSync('git', ['clone', origin, repo], { windowsHide: true, stdio: 'pipe' });
-  git('config', 'user.email', 'dev@example.com');
-  git('config', 'user.name', 'Dev');
-  commit('a.ts', 'const a = 1;\n', 'root');
-  commit('b.ts', 'const b = 1;\n', 'base');
-  git('push', '-u', 'origin', 'main');
+  if (template === null) {
+    throw new Error('The template repository was not built');
+  }
+  ({ root, repo } = copyFixture(template, 'oxum-gestures-'));
 });
 
 afterAll(async () => {
   await stopSpawnPool();
   rmSync(root, { recursive: true, force: true });
+  if (template !== null) {
+    rmSync(template.root, { recursive: true, force: true });
+  }
 });
 
 describe('undoLastCommit', () => {

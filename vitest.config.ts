@@ -13,5 +13,9 @@ export default defineConfig({
     // test. Between this machine and a CI runner the same file measured 12.5 s and 8.9 s: the spread
     // is a factor of 2 in either direction, and Vitest's 5 s default has no room for the bad side.
     testTimeout: 30_000,
+    // Same reason, for the hooks that build those repositories: twenty-odd git processes in one
+    // `beforeAll`, which took over 10 s (Vitest's default) under a full parallel run on a machine
+    // whose antivirus inspects every process. Per-test rebuilds are copies (`test/git-fixture.ts`).
+    hookTimeout: 60_000,
   },
 });
