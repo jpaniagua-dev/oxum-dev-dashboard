@@ -75,7 +75,8 @@ import type { VaultState } from '@shared/vault.js';
 import { VaultFiles, removeExpiredFiles } from './vault/vault-files.js';
 import { VaultStore } from './vault/vault-store.js';
 import { DecisionService } from './decisions/decision-service.js';
-import { awaitsAnswer } from '@shared/decisions.js';
+import { awaitsAnswer, type DecisionCard } from '@shared/decisions.js';
+import { answeringTab, answerKeystrokes } from '@shared/card-answer.js';
 
 /**
  * Development runs get their own data directory.
@@ -522,9 +523,13 @@ async function bootstrap(): Promise<void> {
    * The decision cards, routed to the dashboard like the vault: the settings window has no tab to
    * show them in. Started before the window asks for anything, so the first read is already there.
    */
-  const decisionService = new DecisionService(AppPaths.decisions(), (state) => {
-    dashboardWindow.send(IpcChannel.DecisionsChanged, state);
-  });
+  const decisionService = new DecisionService(
+    AppPaths.decisions(),
+    (state) => {
+      dashboardWindow.send(IpcChannel.DecisionsChanged, state);
+    },
+    (card) => typeCardAnswer(card),
+  );
   await decisionService.start(new Date());
   app.on('will-quit', () => {
     decisionService.stop();
@@ -619,6 +624,21 @@ async function bootstrap(): Promise<void> {
   // The stored grid, so the very first layout the dashboard is handed already has the right shape.
   settingsStore.get().terminalColumns);
   terminals = terminalManager;
+
+  /**
+   * Types a card answered in the Decisions tab into the agent tab that left it, and submits it.
+   *
+   * The card file already holds the answer; this makes it arrive as the owner's own words. No tab
+   * on that exact conversation means nothing more is done.
+   */
+  function typeCardAnswer(card: DecisionCard): void {
+    const keys = answerKeystrokes(card);
+    const terminalId = answeringTab(terminalManager.sessions(), card.source.session);
+    if (keys === null || terminalId === null) {
+      return;
+    }
+    terminalManager.write(terminalId, keys);
+  }
 
   /**
    * Where a rule's tab opens.

@@ -48,6 +48,8 @@ export class DecisionService {
   constructor(
     private readonly folder: string,
     private readonly onChange: (state: DecisionsState) => void,
+    /** Called once an answer given here is on disk, with the card as written. */
+    private readonly onAnswered: (card: DecisionCard) => void = () => undefined,
   ) {
     this.current = { cards: [], unreadable: [], folder };
   }
@@ -144,7 +146,12 @@ export class DecisionService {
   }
 
   async answer(id: string, text: string, now: Date): Promise<DecisionResult> {
-    return this.rewrite(id, (card) => answerCard(card, text, now.toISOString()), 'Answered');
+    return this.rewrite(
+      id,
+      (card) => answerCard(card, text, now.toISOString()),
+      'Answered',
+      this.onAnswered,
+    );
   }
 
   async dismiss(id: string, now: Date): Promise<DecisionResult> {
@@ -170,6 +177,7 @@ export class DecisionService {
     id: string,
     change: (card: DecisionCard) => DecisionCard | null,
     verb: string,
+    written: (card: DecisionCard) => void = () => undefined,
   ): Promise<DecisionResult> {
     if (!DECISION_ID_PATTERN.test(id)) {
       return { ok: false, message: 'That card id could not be read' };
@@ -189,6 +197,7 @@ export class DecisionService {
     } catch (error) {
       return { ok: false, message: `Could not write the card: ${String(error)}` };
     }
+    written(next);
     await this.refresh();
     return { ok: true, message: `${verb}: ${card.title}` };
   }

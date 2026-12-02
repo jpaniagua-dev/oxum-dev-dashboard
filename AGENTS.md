@@ -2848,6 +2848,30 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   conversation id the agent's CLI exposes to its commands; the tab is the session whose
   `SessionAgent.conversation.id` matches. A card no tab here holds says so instead of hiding the
   link: an answer to a card nobody is watching is read by nobody until that agent is resumed.
+- ⚠️ **An answer given in the tab is also TYPED into the agent's own tab** (requested on
+  2026-12-02). The file alone was not enough: an agent read its owner's "OK, open the PR" from the
+  card through its wait command, took text a tool read from a file for data rather than for its
+  owner's reply, and asked for the go-ahead again in the conversation. `DecisionService` calls
+  `onAnswered` once an answer given here is on disk, and `typeCardAnswer` (`main/index.ts`) writes
+  `answerKeystrokes` into the tab `answeringTab` picks (`shared/card-answer.ts`, pure and tested).
+  The rules:
+  - **Only an answer given here** (`via: 'dashboard'`). An answer the agent side wrote came from the
+    terminal already.
+  - **Only a live agent tab whose conversation is EXACTLY `source.session`**, the one that wrote the
+    card. A shell has no agent and never matches; two tabs on one conversation match nothing, since
+    typing into either would be a guess. No tab: nothing more, and the file answer still stands.
+  - **One line names the card, then the answer as typed**: `Answer on the card "<title>": <text>`.
+    The title is folded to one line; every control character but line breaks and tabs is dropped
+    from both, ESC first, so nothing in a card can close the paste early and type the rest as keys.
+  - **A bracketed paste, then a carriage return, in one write.** Measured on Claude Code 2.1.334
+    under ConPTY (a scratch session driven through `@lydell/node-pty`, 2026-12-02): a three-line
+    paste followed by `\r` arrives as ONE user turn with its line breaks, and sent while a turn runs
+    it is queued (`queue-operation enqueue` in the transcript) and answered after. ⚠️ Plain text
+    followed by `\r` in one write does NOT submit: the burst is taken for a paste and the return
+    becomes a line break. That is why the markers are not optional.
+  - **What sits unsent in the prompt goes with the answer**, the cost the `/rename` refusal above
+    names, accepted here on request: a slash command only works in an empty box, while a sentence
+    that says which card it answers still reads when appended to a draft.
 - **A card whose ticket Jira reports done is closed, and only then.** `cardsForDoneTickets` runs
   after every Jira poll on an explicit `done` only, the rule the triage refresh set: absence from a
   poll is not a stage.

@@ -221,6 +221,20 @@ describe('DecisionService', () => {
     expect(service.state().cards).toEqual([]);
   });
 
+  it('hands the card as written to whoever types the answer, and only for an answer', async () => {
+    const answeredHere: DecisionCard[] = [];
+    const typing = new DecisionService(folder, () => undefined, (written) => answeredHere.push(written));
+    const id = await put({ id: 'card-open-0001' });
+    await put({ id: 'card-open-0002' });
+    await put({ id: 'card-closed-001', state: 'closed' });
+    await typing.answer(id, ' Both ', new Date('2026-01-01T10:00:00Z'));
+    await typing.dismiss('card-open-0002', new Date());
+    await typing.answer('card-closed-001', 'Both', new Date());
+    expect(answeredHere.map((entry) => [entry.id, entry.answer])).toEqual([
+      [id, { text: 'Both', at: '2026-01-01T10:00:00.000Z', via: 'dashboard' }],
+    ]);
+  });
+
   it('refuses to answer a card the agent closed meanwhile, and leaves it as the agent wrote it', async () => {
     const id = await put({ id: 'card-open-0001', state: 'closed', closedReason: 'Ticket reassigned' });
     const result = await service.answer(id, 'Both', new Date());
