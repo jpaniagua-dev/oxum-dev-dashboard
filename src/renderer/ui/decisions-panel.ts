@@ -7,12 +7,6 @@ import {
   type DecisionResult,
   type DecisionsState,
 } from '@shared/decisions.js';
-import {
-  describeWaitAge,
-  describeWaitReason,
-  type WaitingRow,
-  type WaitingRows,
-} from '@shared/agent-state.js';
 import { clearChildren, createElement } from './dom.js';
 
 export interface DecisionsActions {
@@ -30,8 +24,6 @@ export interface DecisionsView {
   readonly state: DecisionsState | null;
   /** The tab whose agent writes this conversation, when one of this window's tabs does. */
   readonly tabFor: (session: string | null) => string | null;
-  /** The agent tabs whose hook says they wait for their owner, without a card saying so. */
-  readonly waiting: WaitingRows;
   readonly now: Date;
 }
 
@@ -83,8 +75,7 @@ export class DecisionsPanel {
     for (const id of [...this.drafts.keys()]) {
       if (!ids.has(id)) this.drafts.delete(id);
     }
-    const waitingCount = view.waiting.mine.length + view.waiting.rules.length;
-    if (state.cards.length === 0 && waitingCount === 0) {
+    if (state.cards.length === 0) {
       this.host.append(
         createElement('p', { className: 'decisions__empty', text: 'No decision is waiting for you.' }),
         createElement('p', {
@@ -93,8 +84,6 @@ export class DecisionsPanel {
         }),
       );
     }
-    // First: an agent stopped in its own tab is as much a question as a card, and only this says so.
-    this.waitingGroup('Waiting in their tab', view.waiting.mine, view.now);
     for (const group of DECISION_GROUPS) {
       const cards = state.cards.filter((card) => card.kind === group.kind);
       if (cards.length === 0) {
@@ -110,8 +99,6 @@ export class DecisionsPanel {
       );
       this.host.append(section);
     }
-    // Last: a morning of rule runs whose turns ended would otherwise bury the tabs opened by hand.
-    this.waitingGroup('Opened by rules, waiting', view.waiting.rules, view.now);
     if (state.unreadable.length > 0) {
       this.host.append(
         createElement('p', {
@@ -120,37 +107,6 @@ export class DecisionsPanel {
         }),
       );
     }
-  }
-
-  /** A heading and one line per waiting agent tab; nothing at all when none waits. */
-  private waitingGroup(heading: string, rows: readonly WaitingRow[], now: Date): void {
-    if (rows.length === 0) {
-      return;
-    }
-    const section = createElement('section', { className: 'decisions__group' });
-    section.append(
-      createElement('h3', { className: 'decisions__heading', text: `${heading} · ${String(rows.length)}` }),
-    );
-    for (const row of rows) {
-      const permission = row.waiting.reason === 'permission';
-      const line = createElement('div', {
-        className: `waiting-agent${permission ? ' waiting-agent--permission' : ''}`,
-      });
-      const open = createElement('button', {
-        className: 'waiting-agent__title',
-        text: row.title,
-        title: `Show ${row.title}`,
-      });
-      open.type = 'button';
-      open.addEventListener('click', () => this.actions.onOpenTab(row.terminalId));
-      line.append(
-        open,
-        createElement('span', { className: 'waiting-agent__reason', text: describeWaitReason(row.waiting.reason) }),
-        createElement('span', { className: 'waiting-agent__age', text: describeWaitAge(row.waiting.since, now) }),
-      );
-      section.append(line);
-    }
-    this.host.append(section);
   }
 
   private card(card: DecisionCard, view: DecisionsView): HTMLElement {

@@ -3,22 +3,18 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  describeWaitAge,
   describeWaitReason,
   readAgentState,
   waitingByTab,
-  waitingRows,
   type AgentStateFile,
   type AgentWaiting,
 } from '../src/shared/agent-state.js';
 import { AgentStateWatcher } from '../src/main/terminal/agent-state-watcher.js';
-import { RULE_ACTION_PREFIX } from '../src/shared/rule-sessions.js';
 import type { SessionAgent, TerminalId, TerminalSession } from '../src/shared/contracts.js';
 
 const A = '0d4f1c3e-8a2b-4c6d-9e1f-2a3b4c5d6e7f';
 const B = '1e5a2d4f-9b3c-4d7e-8f2a-3b4c5d6e7f80';
 const C = '2f6b3e5a-0c4d-4e8f-9a3b-4c5d6e7f8091';
-const NOW = new Date('2026-12-02T12:00:00.000Z');
 
 function agent(conversation: string | null): SessionAgent {
   return {
@@ -130,44 +126,7 @@ describe('waitingByTab', () => {
   });
 });
 
-describe('waitingRows', () => {
-  it('lists permission requests first, then the longest waiting, and rule tabs apart', () => {
-    const sessions = [
-      session('recent', { agent: agent(A), waiting: waits('turn-ended', '2026-12-02T11:50:00.000Z') }),
-      session('old', { agent: agent(B), waiting: waits('idle', '2026-11-28T09:00:00+01:00') }),
-      session('blocked', { agent: agent(C), waiting: waits('permission', '2026-12-02T11:58:00.000Z') }),
-      session('rule', {
-        agent: agent('4b8d5a7c-2e6f-4a01-9c5d-6e7f8091a2b3'),
-        actionId: `${RULE_ACTION_PREFIX}take-charge`,
-        waiting: waits('turn-ended', '2026-12-01T08:00:00.000Z'),
-      }),
-      session('busy', { agent: agent('5c9e6b8d-3f7a-4b12-8d6e-7f8091a2b3c4') }),
-      session('gone', { running: false, waiting: waits('turn-ended', '2026-11-01T08:00:00.000Z') }),
-    ];
-    const rows = waitingRows(sessions);
-    expect(rows.mine.map((row) => row.terminalId)).toEqual(['blocked', 'old', 'recent']);
-    expect(rows.rules.map((row) => row.terminalId)).toEqual(['rule']);
-  });
-
-  it('leaves a tab to its open card, unless it asks for a permission', () => {
-    const sessions = [
-      session('carded', { agent: agent(A), waiting: waits('turn-ended', '2026-12-02T10:00:00.000Z') }),
-      session('carded-blocked', { agent: agent(B), waiting: waits('permission', '2026-12-02T10:00:00.000Z') }),
-    ];
-    expect(waitingRows(sessions, new Set([A, B])).mine.map((row) => row.terminalId)).toEqual(['carded-blocked']);
-  });
-});
-
-describe('describeWaitAge', () => {
-  it('says the age in the coarsest unit still true', () => {
-    expect(describeWaitAge('2026-12-02T11:59:30.000Z', NOW)).toBe('waiting <1 min');
-    expect(describeWaitAge('2026-12-02T11:48:00.000Z', NOW)).toBe('waiting 12 min');
-    expect(describeWaitAge('2026-12-02T09:00:00.000Z', NOW)).toBe('waiting 3 h');
-    expect(describeWaitAge('2026-11-28T11:00:00.000Z', NOW)).toBe('waiting 4 d');
-    expect(describeWaitAge('2026-12-02T12:05:00.000Z', NOW)).toBe('waiting <1 min');
-    expect(describeWaitAge('not a date', NOW)).toBe('waiting');
-  });
-
+describe('describeWaitReason', () => {
   it('words a permission as more pressing than a turn that ended', () => {
     expect(describeWaitReason('permission')).toBe('needs a permission');
     expect(describeWaitReason('turn-ended')).toBe('waiting for you');

@@ -103,9 +103,8 @@ import { renderWorktreeList } from './ui/worktree-list.js';
 import type { TagPalette } from './ui/tags.js';
 import { buildTagFilter } from './ui/tags.js';
 import { DecisionsPanel } from './ui/decisions-panel.js';
-import { awaitsAnswer, countAwaiting, titleWithCount, type DecisionsState } from '@shared/decisions.js';
+import { countAwaiting, titleWithCount, type DecisionsState } from '@shared/decisions.js';
 import type { TicketTagsState } from '@shared/ticket-tags.js';
-import { waitingRows } from '@shared/agent-state.js';
 import { loadRestoredStrip, StripTabs } from './ui/strip-tabs.js';
 import { TerminalPane } from './ui/terminal-pane.js';
 import { applyUiFontSize } from './ui/ui-font.js';
@@ -237,8 +236,6 @@ class App {
   private decisions: DecisionsState | null = null;
   private ticketTags: TicketTagsState = { tags: {} };
   private decisionsPanel: DecisionsPanel | null = null;
-  /** Repaints the Decisions tab every minute while it lists waiting agents and is looked at. */
-  private decisionsClock: ReturnType<typeof setInterval> | null = null;
   private todayDigest: TodayDigestState = { digest: null, running: false, startedAt: null, error: null };
   private tipee: TipeeState = { configured: false, status: null, checkedAt: null, error: null };
   /** Repaints the Today tab every second while a digest run is under way, for its clock. */
@@ -1301,23 +1298,8 @@ class App {
       awaiting === 0 ? 'Decisions' : `Decisions, ${String(awaiting)} waiting for an answer`,
     );
     document.title = titleWithCount(baseTitle, awaiting);
-    const withCards = new Set(
-      (this.decisions?.cards ?? [])
-        .filter(awaitsAnswer)
-        .flatMap((card) => (card.source.session === null ? [] : [card.source.session])),
-    );
-    const waiting = waitingRows(this.sessions, withCards);
-    // Only the ages need a clock, and only while some agent waits and the tab is looked at.
-    const ticking = waiting.mine.length + waiting.rules.length > 0 && this.strip?.active === 'decisions';
-    if (ticking && this.decisionsClock === null) {
-      this.decisionsClock = setInterval(() => this.renderDecisions(), 60_000);
-    } else if (!ticking && this.decisionsClock !== null) {
-      clearInterval(this.decisionsClock);
-      this.decisionsClock = null;
-    }
     this.decisionsPanel?.render({
       state: this.decisions,
-      waiting,
       tabFor: (session) => {
         if (session === null) {
           return null;

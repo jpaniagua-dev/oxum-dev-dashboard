@@ -1,6 +1,5 @@
 import { CONVERSATION_ID_PATTERN } from './agent-profile.js';
 import type { TerminalId, TerminalSession } from './contracts.js';
-import { isRuleSession } from './rule-sessions.js';
 
 /**
  * Which agent tabs are waiting for their owner, read off files a Claude Code hook writes.
@@ -112,83 +111,7 @@ export function sameWaiting(a: AgentWaiting | null, b: AgentWaiting | null): boo
   return a === b || (a !== null && b !== null && a.reason === b.reason && a.since === b.since);
 }
 
-/** One line of the waiting list. */
-export interface WaitingRow {
-  readonly terminalId: TerminalId;
-  readonly title: string;
-  readonly waiting: AgentWaiting;
-}
-
-export interface WaitingRows {
-  /** The tabs the owner opened, most urgent first. */
-  readonly mine: readonly WaitingRow[];
-  /** The tabs a rule opened, listed apart so a morning of rule runs does not bury the rest. */
-  readonly rules: readonly WaitingRow[];
-}
-
-/**
- * The waiting tabs, permission requests first, then the longest waiting.
- *
- * A permission request has stopped the agent mid-task, so it outranks an agent whose turn ended,
- * however long that one has waited. A tab whose conversation already has an open card is left to
- * its card, which says more, unless it is asking for a permission the card knows nothing about.
- */
-export function waitingRows(
-  sessions: readonly TerminalSession[],
-  conversationsWithCards: ReadonlySet<string> = new Set(),
-): WaitingRows {
-  const rows = sessions
-    .flatMap((session) => {
-      const waiting = session.waiting;
-      if (!session.running || waiting === null) {
-        return [];
-      }
-      const conversation = session.agent?.conversation?.id;
-      if (waiting.reason !== 'permission' && conversation !== undefined && conversationsWithCards.has(conversation)) {
-        return [];
-      }
-      return [{ row: { terminalId: session.id, title: session.title, waiting }, rule: isRuleSession(session) }];
-    })
-    .sort(
-      (a, b) =>
-        urgency(a.row.waiting) - urgency(b.row.waiting) ||
-        Date.parse(a.row.waiting.since) - Date.parse(b.row.waiting.since) ||
-        a.row.terminalId.localeCompare(b.row.terminalId),
-    );
-  return {
-    mine: rows.filter((entry) => !entry.rule).map((entry) => entry.row),
-    rules: rows.filter((entry) => entry.rule).map((entry) => entry.row),
-  };
-}
-
-function urgency(waiting: AgentWaiting): number {
-  return waiting.reason === 'permission' ? 0 : 1;
-}
-
-/**
- * How long an agent has waited, in the coarsest unit that is still true: `waiting 12 min`,
- * `waiting 3 h`, `waiting 4 d`. An instant that does not parse says only `waiting`.
- */
-export function describeWaitAge(since: string, now: Date): string {
-  const start = Date.parse(since);
-  if (Number.isNaN(start)) {
-    return 'waiting';
-  }
-  const minutes = Math.max(0, Math.floor((now.getTime() - start) / 60_000));
-  if (minutes < 1) {
-    return 'waiting <1 min';
-  }
-  if (minutes < 60) {
-    return `waiting ${String(minutes)} min`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `waiting ${String(hours)} h`;
-  }
-  return `waiting ${String(Math.floor(hours / 24))} d`;
-}
-
-/** What the agent waits for, in the words the tab, the card and the list share. */
+/** What the agent waits for, in the words the tab dot and the board card share. */
 export function describeWaitReason(reason: WaitReason): string {
   return reason === 'permission' ? 'needs a permission' : 'waiting for you';
 }

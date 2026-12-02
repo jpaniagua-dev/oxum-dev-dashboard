@@ -468,7 +468,7 @@ row. None of it can say what a session was opened FOR.
   agent. Two callers set it today: the ticket handoff and the feedback pass.
 - **No activity panel is in the code any more** (checked on 2026-12-02: no `attention` group, no
   panel element on the board); the bullets below that describe it are kept for their reasoning. What waits
-  for its owner is now listed in the Decisions tab (see "Agent state: which tabs wait for you").
+  for its owner shows on its tab's dot and its board card (see "Agent state: which tabs wait for you").
 - **The activity panel groups sessions by how loudly they ask for you**, and `attention` is the
   HONEST version of Dorothy's "Needs Attention", not a copy. That panel lists agents waiting for an
   answer, which its host learns from Claude Code's hooks; here a session waiting for you and one
@@ -3069,28 +3069,16 @@ to files, and the app reads them (`shared/agent-state.ts`, `main/terminal/agent-
   `TerminalManager.setWaiting`, which replaces the whole set and broadcasts only when a tab changed.
   It clears by itself: the file turns `working` or goes, the process ends (the exit sets it to
   `null`, whatever a stale file says), or the tab closes.
-- **Shown in three places, all from that field.** The tab's live dot turns `--info` (turn ended,
+- **Shown in two places, both from that field.** The tab's live dot turns `--info` (turn ended,
   idle) or `--warning` (permission), with the reason as its tooltip; recolouring the dot keeps a
   tight row from growing a mark. The board card's activity word becomes `waiting for you` or `needs a
   permission`, outranking the timing guess (typing a reply makes output too); no age there, or the
-  board would rebuild every card every minute. And the Decisions tab lists them, with their age.
-- **The list is in the Decisions tab, because there is no activity panel to hold it.** The request
-  named one, after the bullets under "Terminal"; that panel is gone from the code. The Decisions tab
-  is the place for "what the agents are waiting on you for", reachable from the grid and the board
-  alike, and it already finds a tab by conversation. **Waiting in their tab** comes first:
-  permission requests, then the longest waiting (`waitingRows`), each line showing the tab and its
-  age (`describeWaitAge`: `waiting <1 min`, `waiting 12 min`, `waiting 3 h`, `waiting 4 d`). The tab
-  repaints every minute only while a line exists and the tab is shown.
-- **A permission outranks a turn that ended, however old.** It has stopped the agent mid-task; an
-  ended turn is also how most finished work looks.
-- **Rule tabs are listed APART, last** (`Opened by rules, waiting`), not excluded. A rule's agent
-  ending its turn is the normal end of an unattended run and would bury the tabs opened by hand; but
-  one stopped on a permission is an unattended run going nowhere, which must stay visible somewhere.
-- **A tab whose conversation holds an open card is left to its card**, which says more, unless it
-  asks for a permission the card knows nothing about.
-- **The badge does not count them.** It counts cards that wait for an answer; every agent whose turn
-  ended would otherwise raise it, and a count that rises for finished work is one the reader learns
-  to ignore.
+  board would rebuild every card every minute.
+- **No list of waiting tabs in the Decisions tab, and there was one.** 15.1.0 listed them there,
+  under `Waiting in their tab` and `Opened by rules, waiting`, with their age; removed on request the
+  same day, 2026-12-02 (reason not given), together with `waitingRows`, `describeWaitAge` and
+  the minute clock that aged them. The Decisions tab holds cards only again, and its badge never
+  counted waiting tabs. Bringing a list back means rebuilding those, and asking first.
 
 ## Ticket tags: what an agent concluded about each ticket
 

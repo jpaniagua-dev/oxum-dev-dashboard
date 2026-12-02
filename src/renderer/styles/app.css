@@ -7340,50 +7340,6 @@ textarea.tickets__input {
   font-size: var(--font-sm);
 }
 
-/* An agent tab waiting for you: a list row with a card's leading edge, in the tab dot's colours. */
-.waiting-agent {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--info);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-}
-
-.waiting-agent--permission {
-  border-left-color: var(--warning);
-}
-
-.waiting-agent__title {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.waiting-agent__title:hover {
-  text-decoration: underline;
-}
-
-.waiting-agent__reason,
-.waiting-agent__age {
-  flex: none;
-  color: var(--text-faint);
-  font-size: var(--font-sm);
-}
-
 .decision__options,
 .decision__actions {
   display: flex;
