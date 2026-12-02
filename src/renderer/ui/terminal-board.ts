@@ -21,6 +21,7 @@ import {
 } from '@shared/board-groups.js';
 import { TAG_COLORS } from '@shared/project-tags.js';
 import { fileInRulesGroup, isRuleSession } from '@shared/rule-sessions.js';
+import { describeWaitReason } from '@shared/agent-state.js';
 import { clearChildren, createElement, createIcon } from './dom.js';
 import { AGENT_ICON, RERUN_ICON } from './icons.js';
 import type { JobKind, JobRun } from '@shared/job-run.js';
@@ -65,7 +66,8 @@ export const QUIET_AFTER_MS = 2500;
  *
  * What it therefore cannot do is tell a session waiting for an answer from one that has finished and
  * is sitting at its prompt. Both are quiet. That distinction needs a signal from the program itself,
- * which on Claude Code means its hooks, and that is a separate piece of plumbing.
+ * which on Claude Code means its hooks: `TerminalSession.waiting`, read off the agent-state folder,
+ * and drawn over this word when a hook has said something.
  *
  * A session that has never been heard from reads quiet rather than working: at boot the renderer
  * adopts sessions it has not seen a byte of, and "busy" would be a claim made about nothing.
@@ -564,6 +566,8 @@ export class TerminalBoard {
           String(session.exitCode),
           String(session.stoppedOnPurpose),
           String(session.agent !== null),
+          // The hook's word on the card, without its age, so the board does not rebuild every minute.
+          session.running ? (session.waiting?.reason ?? '') : '',
           // The text alone. It carried the age as rendered while the card drew one, which was what
           // made a card repaint on the minute; with the age gone a note only changes when it is
           // written, and a signature that made the board rebuild every minute for nothing would be
@@ -1084,6 +1088,8 @@ export class TerminalBoard {
    */
   private buildCard(session: TerminalSession, point: CardPoint | null, now: number): HTMLElement {
     const activity = activityOf(session.running, this.state.lastOutputAt.get(session.id), now);
+    // The program's own word outranks the timing guess: typing a reply makes output too.
+    const waiting = session.running ? session.waiting : null;
     const project = this.state.rows.find((row) => row.project.id === session.projectId);
     const kind = sessionCardKind(session, project?.project.kind ?? null);
     const selected = this.state.selectedId === session.id;
@@ -1091,6 +1097,7 @@ export class TerminalBoard {
       className: [
         'board-card',
         `board-card--${activity}`,
+        waiting === null ? '' : `board-card--${waiting.reason === 'permission' ? 'permission' : 'waiting'}`,
         `board-card--${kind}`,
         selected ? 'board-card--selected' : '',
         // In a frame, which lays it out: no position of its own.
@@ -1157,7 +1164,7 @@ export class TerminalBoard {
       body.append(
         createElement('span', {
           className: 'board-card__activity',
-          text: describeActivity(activity),
+          text: waiting === null ? describeActivity(activity) : describeWaitReason(waiting.reason),
         }),
       );
     }

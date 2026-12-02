@@ -30,6 +30,7 @@ function session(id: string, patch: Partial<TerminalSession> = {}): TerminalSess
     running: true,
     exitCode: null,
     stoppedOnPurpose: false,
+    waiting: null,
     closable: true,
     renamed: false,
     agent: null,

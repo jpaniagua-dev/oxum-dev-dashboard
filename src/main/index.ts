@@ -68,6 +68,8 @@ import { buildInteractiveCommand, launchArgs } from './triage/work-command.js';
 import { AgentSessionStore } from './terminal/agent-session-store.js';
 import { restoreAgentSessions } from './terminal/agent-restore.js';
 import { ConversationTracker } from './terminal/conversation-tracker.js';
+import { AgentStateWatcher } from './terminal/agent-state-watcher.js';
+import { ensureDirectory } from './store/atomic-write.js';
 import { prepareConversation, stopCodexPreparations, type PreparedConversation } from './terminal/codex-conversation.js';
 import { agentRecordsFrom } from '@shared/agent-sessions.js';
 import type { AgentNotReopened, JiraIssue, TerminalGroup } from '@shared/contracts.js';
@@ -120,6 +122,8 @@ async function bootstrap(): Promise<void> {
    * the answer, without knowing where this app keeps its state or that it is running at all.
    */
   process.env['OXUM_DECISIONS_DIR'] = AppPaths.decisions();
+  // The same arrangement for the agents' Claude Code hook, which says when each one waits for you.
+  process.env['OXUM_AGENT_STATE_DIR'] = AppPaths.agentState();
 
   const settingsStore = new SettingsStore(AppPaths.settings());
   const settings = await settingsStore.load();
@@ -1105,6 +1109,17 @@ async function bootstrap(): Promise<void> {
   });
   conversationTracker.start();
 
+  /*
+   * Which agent tabs wait for their owner, from the files their Claude Code hook writes. Created
+   * here so a hook never has to; the reader treats a missing folder as no information anyway.
+   */
+  await ensureDirectory(AppPaths.agentState()).catch(() => undefined);
+  const agentStateWatcher = new AgentStateWatcher(AppPaths.agentState(), {
+    sessions: () => terminalManager.sessions(),
+    setWaiting: (waiting) => terminalManager.setWaiting(waiting),
+  });
+  agentStateWatcher.start();
+
   const window = await dashboardWindow.create({
     preloadPath: preloadPath(),
     backgroundColor: themeController.backgroundColor(),
@@ -1160,6 +1175,7 @@ async function bootstrap(): Promise<void> {
       void preparing.then(() => app.quit());
     }
     conversationTracker.stop();
+    agentStateWatcher.stop();
     projectMonitor.stop();
     pullMonitor.stop();
     jiraMonitor.stop();

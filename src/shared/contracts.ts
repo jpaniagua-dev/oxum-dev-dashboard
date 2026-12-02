@@ -12,6 +12,7 @@ import type {
 import type { LocalTicketDraft, LocalTicketResult, LocalTicketsState } from './local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from './vault.js';
 import type { DecisionResult, DecisionsState } from './decisions.js';
+import type { AgentWaiting } from './agent-state.js';
 import type { TodayChannels, TodayDigestState } from './today.js';
 import type { TipeeState } from './tipee.js';
 /**
@@ -1296,6 +1297,13 @@ export interface TerminalSession {
    * `claude` would classify a `git log --grep claude` as a coding agent.
    */
   readonly agent: SessionAgent | null;
+  /**
+   * Set while this tab's agent waits for its owner, as its Claude Code hook reported it, or `null`.
+   *
+   * The one signal here that tells waiting from finished, which output timing cannot. `null` when
+   * nothing says so, the hook being optional: no file is no information, not "working".
+   */
+  readonly waiting: AgentWaiting | null;
 }
 
 /**

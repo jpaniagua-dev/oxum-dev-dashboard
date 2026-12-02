@@ -13,6 +13,7 @@ import {
   type TerminalSession,
 } from '@shared/contracts.js';
 import { isRuleSession } from '@shared/rule-sessions.js';
+import { describeWaitReason } from '@shared/agent-state.js';
 import {
   activateTab,
   addTab,
@@ -1751,8 +1752,18 @@ export class TerminalPane {
     }
 
     // A dot marks a live process, so a finished tab is visibly inert rather than looking active.
+    // An agent waiting for its owner recolours that dot rather than adding a mark to a tight row.
     if (session.running) {
-      wrapper.append(createElement('span', { className: 'terminal__tab-dot' }));
+      const dot = createElement('span', { className: 'terminal__tab-dot' });
+      if (session.waiting !== null) {
+        const permission = session.waiting.reason === 'permission';
+        dot.classList.add(permission ? 'terminal__tab-dot--permission' : 'terminal__tab-dot--waiting');
+        const said = describeWaitReason(session.waiting.reason);
+        dot.title = `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+        dot.setAttribute('role', 'img');
+        dot.setAttribute('aria-label', dot.title);
+      }
+      wrapper.append(dot);
     }
 
     if (canRerunSession(session)) {

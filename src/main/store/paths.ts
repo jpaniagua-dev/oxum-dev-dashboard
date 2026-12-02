@@ -80,6 +80,14 @@ export const AppPaths = {
    */
   decisions: (): string => join(app.getPath('userData'), 'decisions'),
   /**
+   * What each agent's Claude Code hook says about it, one `<conversation>.json` per session.
+   *
+   * Written by the hook, read by this app, the decisions folder's arrangement. Handed to every
+   * terminal as `OXUM_AGENT_STATE_DIR`, so a hook knows where to write and writes nothing for a
+   * session this app did not start.
+   */
+  agentState: (): string => join(app.getPath('userData'), 'agent-state'),
+  /**
    * Bodies posted to pull requests, one file per review.
    *
    * Written before the post and **kept after it**, exactly like a commit message and for the same

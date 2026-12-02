@@ -34,6 +34,7 @@ function session(overrides: Partial<TerminalSession> = {}): TerminalSession {
     closable: false,
     exitCode: null,
     stoppedOnPurpose: false,
+    waiting: null,
     agent: null,
     renamed: false,
     ...overrides,
@@ -497,6 +498,37 @@ describe.runIf(onWindows)('exit reporting', () => {
     await new Promise((resolve) => setTimeout(resolve, 2000));
 
     expect(exits).toEqual([]);
+    manager.stopAll();
+  }, 15_000);
+});
+
+describe.runIf(onWindows)('setWaiting', () => {
+  it('publishes a waiting tab once, and clears it when its process ends', async () => {
+    const pushes: TerminalSession[][] = [];
+    const manager = new TerminalManager({
+      onOutput: () => {},
+      onParsed: () => {},
+      onProjectStartExit: () => {},
+      onSessionsChanged: (sessions) => pushes.push(sessions),
+      onLayoutChanged: () => {},
+    });
+    const { project, action: serverAction } = serverProject('ping -n 30 127.0.0.1');
+    const id = await manager.runProjectAction(project, serverAction, profile(CMD), { cols: 80, rows: 24 });
+    if (id === null) throw new Error('the session did not start');
+    const waiting = new Map([[id, { reason: 'permission' as const, since: '2026-12-02T10:15:00.000Z' }]]);
+
+    const before = pushes.length;
+    manager.setWaiting(waiting);
+    manager.setWaiting(new Map(waiting));
+    expect(pushes.length).toBe(before + 1);
+    expect(manager.sessions().find((entry) => entry.id === id)?.waiting?.reason).toBe('permission');
+
+    manager.stop(id);
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    expect(manager.sessions().find((entry) => entry.id === id)?.waiting).toBeNull();
+    // An ended tab stays cleared whatever a stale file still says.
+    manager.setWaiting(waiting);
+    expect(manager.sessions().find((entry) => entry.id === id)?.waiting).toBeNull();
     manager.stopAll();
   }, 15_000);
 });

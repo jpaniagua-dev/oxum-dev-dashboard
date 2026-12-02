@@ -97,3 +97,7 @@ only moves when the card you open or select is not entirely visible: it is then 
 space that remains, including when a wide terminal sidebar is open. Clicking a card in view leaves
 everything where it is. A note can be written on a session: it shows on its card and at the top right of its
 terminal.
+
+An agent whose Claude Code hook reports its state (see [Decisions](tabs/decisions.md#agents-waiting-in-their-tab))
+says when it waits for you: its tab's dot turns blue when its turn has ended and orange when it needs
+a permission, and its card reads `waiting for you` or `needs a permission`.

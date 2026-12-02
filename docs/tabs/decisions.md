@@ -31,6 +31,16 @@ when no tab holds the agent, and never into a shell.
 A card closes on its own when its ticket is done in Jira. Answered and closed cards are kept a week
 in the folder, then removed.
 
+## Agents waiting in their tab
+
+An agent can also wait for you without leaving a card: it ended its turn, or it stopped on a
+permission prompt. When its Claude Code hook reports that (below), the tab lists it at the top under
+**Waiting in their tab**, permission requests first, then the one that has waited longest, each with
+its age (`waiting 12 min`, `waiting 4 d`). Click a line to show that tab. Tabs a rule opened are
+listed apart, at the bottom. An agent that already has an open card is left to its card, unless it
+asks for a permission. A line goes when you send the agent a prompt, when its session ends, or when
+its tab closes. These lines are not counted on the tab.
+
 ## For the agents
 
 A card is one JSON file in the folder given to every terminal as `OXUM_DECISIONS_DIR` (under the
@@ -40,3 +50,18 @@ can use the tab; the expected shape is in `src/shared/decisions.ts`.
 
 If the app is closed while an agent waits, the agent is reopened at the next launch with a message
 telling it to wait for its card again.
+
+## For the hook that reports an agent's state
+
+Every terminal also gets `OXUM_AGENT_STATE_DIR` (under the app's data folder, `agent-state`). A
+Claude Code hook writes one file per conversation there, named `<session id>.json`, replaced
+atomically (write a temporary file, then rename it), and deletes it when the session ends:
+
+```json
+{"version": 1, "session": "<session id>", "state": "waiting", "reason": "turn-ended",
+ "since": "2026-12-02T10:15:00.000Z", "cwd": "C:\\some\\folder"}
+```
+
+`state` is `waiting` (with `reason` `turn-ended`, `permission` or `idle`) or `working` (with `reason`
+`prompt`); `since` is when that state began. A missing, stale or unreadable file is read as no
+information. Write nothing when the variable is not set: the session was not started by the app.

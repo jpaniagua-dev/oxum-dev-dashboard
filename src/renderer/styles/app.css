@@ -3827,6 +3827,15 @@ body {
   flex: none;
 }
 
+/* Its agent waits for you: blue when its turn ended, the warning colour when a permission blocks it. */
+.terminal__tab-dot--waiting {
+  background: var(--info);
+}
+
+.terminal__tab-dot--permission {
+  background: var(--warning);
+}
+
 .terminal__tab-rerun,
 .terminal__tab-close {
   display: grid;
@@ -4344,6 +4353,15 @@ body {
 .board-card--exited .board-card__dot {
   background: transparent;
   box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+
+/* After `--working` on purpose: the hook's word outranks the timing guess, as on the tab's dot. */
+.board-card--waiting .board-card__dot {
+  background: var(--info);
+}
+
+.board-card--permission .board-card__dot {
+  background: var(--warning);
 }
 
 .board-card__title {
@@ -7305,6 +7323,50 @@ textarea.tickets__input {
 }
 
 .decision__orphan {
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+}
+
+/* An agent tab waiting for you: a list row with a card's leading edge, in the tab dot's colours. */
+.waiting-agent {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--info);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.waiting-agent--permission {
+  border-left-color: var(--warning);
+}
+
+.waiting-agent__title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.waiting-agent__title:hover {
+  text-decoration: underline;
+}
+
+.waiting-agent__reason,
+.waiting-agent__age {
+  flex: none;
   color: var(--text-faint);
   font-size: var(--font-sm);
 }

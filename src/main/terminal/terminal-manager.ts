@@ -18,6 +18,7 @@ import type {
 } from '@shared/contracts.js';
 import { trimNote } from '@shared/session-note.js';
 import { isRuleActionId } from '@shared/rule-sessions.js';
+import { sameWaiting, type AgentWaiting } from '@shared/agent-state.js';
 import { normalizeGroups, sanitizeColumns } from '@shared/terminal-groups.js';
 import { spawnOffThread } from '../spawn/spawn-pool.js';
 import { Scrollback } from './scrollback.js';
@@ -789,6 +790,27 @@ export class TerminalManager {
     this.hooks.onSessionsChanged(this.sessions());
   }
 
+  /**
+   * Publishes which agent tabs wait for their owner, the whole set at once.
+   *
+   * A tab missing from the map waits for nobody, so a state file turned `working` or deleted clears
+   * its tab on the next pass. Nothing is broadcast when no tab changed: the passes run every few
+   * seconds and almost all of them find what the last one did.
+   */
+  setWaiting(waiting: ReadonlyMap<TerminalId, AgentWaiting>): void {
+    let changed = false;
+    for (const [id, entry] of this.entries) {
+      const next = entry.session.running ? (waiting.get(id) ?? null) : null;
+      if (!sameWaiting(entry.session.waiting, next)) {
+        this.entries.set(id, { ...entry, session: { ...entry.session, waiting: next } });
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.hooks.onSessionsChanged(this.sessions());
+    }
+  }
+
   /** Stops if needed, then forgets the tab entirely. */
   close(terminalId: TerminalId): void {
     const entry = this.entries.get(terminalId);
@@ -929,7 +951,8 @@ export class TerminalManager {
       this.entries.set(id, {
         ...current,
         pty: null,
-        session: { ...current.session, running: false, exitCode, stoppedOnPurpose: stopped },
+        // An ended agent waits for nobody, whatever its last state file said.
+        session: { ...current.session, running: false, exitCode, stoppedOnPurpose: stopped, waiting: null },
       });
       if (options.role === 'server' && options.projectId !== null) {
         this.hooks.onProjectStartExit(options.projectId, exitCode, stopped);
@@ -1014,6 +1037,8 @@ function baseSession(
     // Set by the caller that spawned an agent, never guessed from the command line: an action can run
     // anything, and matching on the word `claude` would call `git log --grep claude` a coding agent.
     agent: options.agent ?? null,
+    // Nothing says it waits until its hook does.
+    waiting: null,
     /*
      * Seeded by the caller that knows what the session is for, exactly like `agent`.
      *

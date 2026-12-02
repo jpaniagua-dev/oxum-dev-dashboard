@@ -234,6 +234,7 @@ describe('saving and reopening Codex tabs', () => {
       closable: true,
       exitCode: null,
       stoppedOnPurpose: false,
+      waiting: null,
       agent: {
         label: 'Codex',
         model: '',

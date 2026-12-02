@@ -203,7 +203,8 @@ exceptions:
   "waiting for your answer" and be wrong the first time Claude Code reworded a prompt. **The limit is
   named and tested**: this cannot tell a session waiting for an answer from one that has finished,
   both being silence. That distinction needs a signal from the program, which on Claude Code means
-  its hooks, and it is not built.
+  its hooks: `TerminalSession.waiting`, read off the files a hook writes (see "Agent state: which
+  tabs wait for you"), and drawn over this word wherever a hook has said something.
 - **The timestamps live in the renderer, not on `TerminalSession`.** Every chunk already passes
   through `onPtyOutput` in `main.ts`. Carrying the field on the session instead would be stale
   between two opens, the session list being pushed when the **set** changes and not on output.
@@ -462,6 +463,9 @@ row. None of it can say what a session was opened FOR.
 - **An agent session is declared by its caller, never sniffed from the command line.** An action can
   run anything, and matching on the word `claude` would classify `git log --grep claude` as a coding
   agent. Two callers set it today: the ticket handoff and the feedback pass.
+- **No activity panel is in the code any more** (checked on 2026-12-02: no `attention` group, no
+  panel element on the board); the bullets below that describe it are kept for their reasoning. What waits
+  for its owner is now listed in the Decisions tab (see "Agent state: which tabs wait for you").
 - **The activity panel groups sessions by how loudly they ask for you**, and `attention` is the
   HONEST version of Dorothy's "Needs Attention", not a copy. That panel lists agents waiting for an
   answer, which its host learns from Claude Code's hooks; here a session waiting for you and one
@@ -2884,6 +2888,65 @@ when he chooses rather than when an agent decides, with a count on the tab and *
 - **What went with the Triage tab, and what did not.** The panel and its markup went in 14.0.0, and
   the rest of the analysis after it (see "Triage tab: removed after 14.0.0"). A stored
   `activeStrip: 'triage'` or `triageHeight` still reopens on this tab at the same height.
+
+## Agent state: which tabs wait for you
+
+Added on 2026-12-02, on request: an agent sat waiting for its owner's reply for four days and nothing
+in the app said so, output timing being unable to tell a session waiting for an answer from one that
+has finished. Claude Code knows, and tells its hooks; a hook kept outside this repository writes it
+to files, and the app reads them (`shared/agent-state.ts`, `main/terminal/agent-state-watcher.ts`).
+
+- ⚠️ **The file is the interface, and the hook is the side that keeps it.** The folder is
+  `AppPaths.agentState()` (`<userData>/agent-state`), handed to every terminal as
+  `OXUM_AGENT_STATE_DIR` exactly like the decisions folder, so a hook writes nothing for a session
+  this app did not start. One file per conversation, named `<session id>.json`, replaced atomically
+  and deleted when the session ends:
+
+  ```json
+  {"version": 1, "session": "<conversation id>", "state": "waiting", "reason": "turn-ended",
+   "since": "2026-12-02T10:15:00.000Z", "cwd": "C:\\some\\folder"}
+  ```
+
+  `state` is `waiting`, with `reason` `turn-ended`, `permission` or `idle`, or `working`, with `reason`
+  `prompt`. `since` is an ISO instant, when that state began. `session` must be a conversation id
+  (`CONVERSATION_ID_PATTERN`) and equal the file name. `cwd` is not read. Anything else in a field the
+  tab shows makes the file unreadable (`readAgentState`), and changing the shape means a new
+  `version`.
+- **No information is never an error.** A missing folder or file, a file half written, of another
+  version or stale (a session killed before its end hook): nothing is shown, nothing is logged per
+  pass. A stale file is harmless by construction, since only a LIVE agent tab on its conversation is
+  ever matched.
+- **Read by name, every 3 s, only for the live agent tabs** (`AgentStateWatcher`, the
+  `ConversationTracker` pattern): `<conversation>.json` for each running tab with a conversation id,
+  which `ConversationTracker` keeps current after a `/resume`, so a folder full of files from old
+  sessions costs nothing. File reads, no spawn, and no listing. A watcher was not used: one atomic
+  rename is a burst of events on Windows, for a list read at a glance.
+- **Published as `TerminalSession.waiting`** (`{ reason, since }` or `null`) through
+  `TerminalManager.setWaiting`, which replaces the whole set and broadcasts only when a tab changed.
+  It clears by itself: the file turns `working` or goes, the process ends (the exit sets it to
+  `null`, whatever a stale file says), or the tab closes.
+- **Shown in three places, all from that field.** The tab's live dot turns `--info` (turn ended,
+  idle) or `--warning` (permission), with the reason as its tooltip; recolouring the dot keeps a
+  tight row from growing a mark. The board card's activity word becomes `waiting for you` or `needs a
+  permission`, outranking the timing guess (typing a reply makes output too); no age there, or the
+  board would rebuild every card every minute. And the Decisions tab lists them, with their age.
+- **The list is in the Decisions tab, because there is no activity panel to hold it.** The request
+  named one, after the bullets under "Terminal"; that panel is gone from the code. The Decisions tab
+  is the place for "what the agents are waiting on you for", reachable from the grid and the board
+  alike, and it already finds a tab by conversation. **Waiting in their tab** comes first:
+  permission requests, then the longest waiting (`waitingRows`), each line showing the tab and its
+  age (`describeWaitAge`: `waiting <1 min`, `waiting 12 min`, `waiting 3 h`, `waiting 4 d`). The tab
+  repaints every minute only while a line exists and the tab is shown.
+- **A permission outranks a turn that ended, however old.** It has stopped the agent mid-task; an
+  ended turn is also how most finished work looks.
+- **Rule tabs are listed APART, last** (`Opened by rules, waiting`), not excluded. A rule's agent
+  ending its turn is the normal end of an unattended run and would bury the tabs opened by hand; but
+  one stopped on a permission is an unattended run going nowhere, which must stay visible somewhere.
+- **A tab whose conversation holds an open card is left to its card**, which says more, unless it
+  asks for a permission the card knows nothing about.
+- **The badge does not count them.** It counts cards that wait for an answer; every agent whose turn
+  ended would otherwise raise it, and a count that rises for finished work is one the reader learns
+  to ignore.
 
 ## Today tab: what is waiting, one card per source
 

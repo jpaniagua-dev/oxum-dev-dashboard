@@ -29,6 +29,7 @@ function session(patch: Partial<TerminalSession> = {}): TerminalSession {
     running: true,
     exitCode: null,
     stoppedOnPurpose: false,
+    waiting: null,
     closable: true,
     renamed: false,
     agent: null,
