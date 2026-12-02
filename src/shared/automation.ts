@@ -344,6 +344,28 @@ export function blindTo(kind: TriggerKind, world: AutomationWorld): (targetId: s
 }
 
 /**
+ * Whether every source a trigger reads has answered, so that an empty world can be believed.
+ *
+ * Stricter than `blindTo`, which keeps what each unread repository had recorded: arming on an
+ * empty world is only honest when nothing at all is still unread, since one repository not read
+ * yet may hold the very fact the rule would then announce as new.
+ */
+export function sourceAnswered(kind: TriggerKind, world: AutomationWorld): boolean {
+  switch (kind) {
+    case 'issue-assigned':
+      return world.issues !== null;
+    case 'pull-approved':
+    case 'pull-checks-red':
+    case 'pull-review-requested':
+      return world.pulls.every((repo) => repo.checkedAt !== null && repo.error === null);
+    case 'server-broken':
+      return true;
+    case 'schedule':
+      return false;
+  }
+}
+
+/**
  * `example-org/web-app` out of `pull:example-org/web-app#12`, or of `…#12@<sha>`, the ids
  * `pullTargets` mints. A slug holds no `#` and a sha holds none either, so the last one is the
  * number's.
@@ -577,6 +599,12 @@ export function evaluate(
     ];
 
     if (fresh.length === 0) {
+      // Nothing true is nothing to adopt: once the source has answered, the first check is done
+      // and the next fact must fire. Arming only on a non-empty world made a rule created on a
+      // quiet morning swallow the first fact it ever saw.
+      if (!rule.armed && sourceAnswered(rule.trigger, world)) {
+        armed.push(rule.id);
+      }
       continue;
     }
     if (rule.armed) {

@@ -1127,6 +1127,11 @@ its design choices are deliberately not copied, and each is a rule here.
   failed). Nothing a blind source holds can fire, and a rule is never armed on one.
 - ⚠️ **A rule starts DISARMED.** The first evaluation records what is true and acts on none of it.
   Without that, a rule created on a morning with nine approved pull requests announces all nine.
+  ⚠️ **A first evaluation that finds nothing arms the rule too**, once its source has answered whole
+  (`sourceAnswered`: Jira read, every followed repository read without error). Until 15.2.1 a rule
+  armed only on a non-empty world, so one created while nothing matched stayed disarmed and
+  swallowed the first fact it ever saw: found on 2026-12-02, when the first review request after
+  creating `pull-review-requested` would have gone unreviewed.
   `armed` is stored, so this happens once in a rule's life and not once per launch. Editing a rule's
   trigger re-arms it and clears its ledger, in `saveAutomationRules`: what a rule watches decides
   what is true for it, so keeping the old ledger would leave it silent for ever about everything

@@ -262,6 +262,27 @@ describe('evaluate', () => {
       expect(decision.seen['r1']).toEqual([]);
     });
 
+    it('arms on an empty world once its source has answered, so the first fact fires', () => {
+      // A rule created while nothing matches used to stay disarmed until the first fact, then
+      // adopt that fact silently: the first review request after creating the rule went unread.
+      const quiet = evaluate([{ ...intake, armed: false }], { ...EMPTY, issues: [] }, {});
+      expect(quiet.armed).toEqual(['r1']);
+      expect(quiet.firings).toEqual([]);
+
+      const next = evaluate([intake], assigned, quiet.seen);
+      expect(next.firings.map((firing) => firing.text)).toEqual(['PROJ-1', 'PROJ-2']);
+    });
+
+    it('does not arm on an empty world while a repository is unread or failed', () => {
+      const unread = pulls({ projectId: 'admin-front', slug: null, checkedAt: null });
+      const failed = pulls({ projectId: 'admin-front', slug: 'example-org/admin-front', error: 'gh failed' });
+      for (const blind of [unread, failed]) {
+        const decision = evaluate([rule({ armed: false })], { ...EMPTY, pulls: [pulls(), blind] }, {});
+        expect(decision.armed).toEqual([]);
+      }
+      expect(evaluate([rule({ armed: false })], { ...EMPTY, pulls: [pulls()] }, {}).armed).toEqual(['r1']);
+    });
+
     it('keeps the pull requests of a repository not read yet, or whose poll failed', () => {
       const recorded = { r1: ['pull:example-org/web-app#12', 'pull:example-org/admin-front#3'] };
       const unread = pulls({ projectId: 'admin-front', slug: null, checkedAt: null });
