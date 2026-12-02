@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answeringTab, answerKeystrokes, answerMessage } from '../src/shared/card-answer.js';
+import { answeringTab, answerKeystrokes, answerMessage, releaseAnswers } from '../src/shared/card-answer.js';
 import type { SessionAgent, TerminalSession } from '../src/shared/contracts.js';
 import { parseDecisionCard, type DecisionCard } from '../src/shared/decisions.js';
 
@@ -112,5 +112,45 @@ describe('answerKeystrokes', () => {
     expect(answerKeystrokes(answered({ text: 'OK', at: '', via: 'cli' }))).toBeNull();
     expect(answerKeystrokes(answered(null))).toBeNull();
     expect(answerKeystrokes(answered({ text: '   ', at: '', via: 'dashboard' }))).toBeNull();
+  });
+});
+
+describe('releaseAnswers', () => {
+  const since = '2026-12-02T10:15:00.000Z';
+
+  it('holds the answers of a tab stopped on a permission prompt, where Enter would approve it', () => {
+    const held = new Map([['agent-1', ['first', 'second']]]);
+    const sessions = [session('agent-1', { agent: agent(CONVERSATION), waiting: { reason: 'permission', since } })];
+    const released = releaseAnswers(held, sessions);
+    expect(released.type).toEqual([]);
+    expect([...released.keep]).toEqual([['agent-1', ['first', 'second']]]);
+  });
+
+  it('types them in order once the hook says anything else, or nothing', () => {
+    const held = new Map([
+      ['agent-1', ['first', 'second']],
+      ['agent-2', ['third']],
+    ]);
+    const sessions = [
+      session('agent-1', { agent: agent(CONVERSATION), waiting: { reason: 'turn-ended', since } }),
+      session('agent-2', { agent: agent(OTHER) }),
+    ];
+    const released = releaseAnswers(held, sessions);
+    expect(released.type).toEqual([
+      { terminalId: 'agent-1', keys: 'first' },
+      { terminalId: 'agent-1', keys: 'second' },
+      { terminalId: 'agent-2', keys: 'third' },
+    ]);
+    expect(released.keep.size).toBe(0);
+  });
+
+  it('drops what was held for a tab that ended or closed', () => {
+    const held = new Map([
+      ['ended', ['first']],
+      ['closed', ['second']],
+    ]);
+    const released = releaseAnswers(held, [session('ended', { agent: agent(CONVERSATION), running: false })]);
+    expect(released.type).toEqual([]);
+    expect(released.keep.size).toBe(0);
   });
 });

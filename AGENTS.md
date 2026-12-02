@@ -2876,6 +2876,15 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   - **What sits unsent in the prompt goes with the answer**, the cost the `/rename` refusal above
     names, accepted here on request: a slash command only works in an empty box, while a sentence
     that says which card it answers still reads when appended to a draft.
+  - ⚠️ **Never typed into a permission prompt.** Measured the same day: with Claude Code showing
+    "Do you want to proceed?" for a Bash call, the paste and its `\r` APPROVED the call (the file it
+    wrote appeared) and the answer itself was never delivered. So an answer whose tab's hook reports
+    `permission` (see "Agent state: which tabs wait for you") is held, per tab and in order
+    (`releaseAnswers`), and typed by the first agent-state pass that sees anything else; a pass runs
+    at once on answering, so the check reads the file as it is now. Dropped if the tab ends or
+    closes first; the card still holds the answer. ⚠️ **The residual risk is stated, not solved**:
+    without the hook (or for any other dialog it does not report as `permission`), the app cannot
+    tell, and the answer is typed as before.
 - **A card whose ticket Jira reports done is closed, and only then.** `cardsForDoneTickets` runs
   after every Jira poll on an explicit `done` only, the rule the triage refresh set: absence from a
   poll is not a stage.

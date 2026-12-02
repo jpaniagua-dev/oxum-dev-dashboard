@@ -73,3 +73,37 @@ export function answerKeystrokes(card: DecisionCard): string | null {
   }
   return `${PASTE_START}${answerMessage(card.title, card.answer.text)}${PASTE_END}\r`;
 }
+
+/** What to type now from the answers held per tab, and what to keep holding. */
+export interface ReleasedAnswers {
+  readonly type: readonly { readonly terminalId: TerminalId; readonly keys: string }[];
+  readonly keep: ReadonlyMap<TerminalId, readonly string[]>;
+}
+
+/**
+ * The held answers that may be typed now, in the order they were given.
+ *
+ * Held while the tab's hook says the agent waits on a permission prompt: there, a carriage return
+ * picks the highlighted option, which would approve a tool call its owner never saw. Typed as soon
+ * as the hook says anything else, or says nothing. Dropped when the tab has ended or closed: the
+ * answer still stands in the card.
+ */
+export function releaseAnswers(
+  held: ReadonlyMap<TerminalId, readonly string[]>,
+  sessions: readonly TerminalSession[],
+): ReleasedAnswers {
+  const type: { terminalId: TerminalId; keys: string }[] = [];
+  const keep = new Map<TerminalId, readonly string[]>();
+  for (const [terminalId, answers] of held) {
+    const session = sessions.find((entry) => entry.id === terminalId);
+    if (session === undefined || !session.running) {
+      continue;
+    }
+    if (session.waiting?.reason === 'permission') {
+      keep.set(terminalId, answers);
+      continue;
+    }
+    type.push(...answers.map((keys) => ({ terminalId, keys })));
+  }
+  return { type, keep };
+}

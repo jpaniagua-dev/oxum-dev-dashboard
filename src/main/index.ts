@@ -17,6 +17,7 @@ import {
   type JiraConfig,
   type ProjectRow,
   type ShellProfile,
+  type TerminalId,
   type TerminalLayout,
   type TerminalSession,
 } from '@shared/contracts.js';
@@ -78,7 +79,7 @@ import { VaultFiles, removeExpiredFiles } from './vault/vault-files.js';
 import { VaultStore } from './vault/vault-store.js';
 import { DecisionService } from './decisions/decision-service.js';
 import { awaitsAnswer, type DecisionCard } from '@shared/decisions.js';
-import { answeringTab, answerKeystrokes } from '@shared/card-answer.js';
+import { answeringTab, answerKeystrokes, releaseAnswers } from '@shared/card-answer.js';
 
 /**
  * Development runs get their own data directory.
@@ -629,11 +630,15 @@ async function bootstrap(): Promise<void> {
   settingsStore.get().terminalColumns);
   terminals = terminalManager;
 
+  /** Card answers waiting to be typed, per tab, in the order they were given. */
+  let heldAnswers: ReadonlyMap<TerminalId, readonly string[]> = new Map();
   /**
    * Types a card answered in the Decisions tab into the agent tab that left it, and submits it.
    *
    * The card file already holds the answer; this makes it arrive as the owner's own words. No tab
-   * on that exact conversation means nothing more is done.
+   * on that exact conversation means nothing more is done. Held while that tab's hook reports a
+   * permission prompt, and typed by the agent-state pass that sees it gone. A pass is run at once,
+   * so the answer is checked against the state file as it is now, not as it was three seconds ago.
    */
   function typeCardAnswer(card: DecisionCard): void {
     const keys = answerKeystrokes(card);
@@ -641,7 +646,18 @@ async function bootstrap(): Promise<void> {
     if (keys === null || terminalId === null) {
       return;
     }
-    terminalManager.write(terminalId, keys);
+    heldAnswers = new Map([...heldAnswers, [terminalId, [...(heldAnswers.get(terminalId) ?? []), keys]]]);
+    void agentStateWatcher.tick();
+  }
+  function typeHeldAnswers(): void {
+    if (heldAnswers.size === 0) {
+      return;
+    }
+    const released = releaseAnswers(heldAnswers, terminalManager.sessions());
+    heldAnswers = released.keep;
+    for (const { terminalId, keys } of released.type) {
+      terminalManager.write(terminalId, keys);
+    }
   }
 
   /**
@@ -1116,7 +1132,10 @@ async function bootstrap(): Promise<void> {
   await ensureDirectory(AppPaths.agentState()).catch(() => undefined);
   const agentStateWatcher = new AgentStateWatcher(AppPaths.agentState(), {
     sessions: () => terminalManager.sessions(),
-    setWaiting: (waiting) => terminalManager.setWaiting(waiting),
+    setWaiting: (waiting) => {
+      terminalManager.setWaiting(waiting);
+      typeHeldAnswers();
+    },
   });
   agentStateWatcher.start();
 
