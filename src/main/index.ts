@@ -73,12 +73,13 @@ import { AgentStateWatcher } from './terminal/agent-state-watcher.js';
 import { ensureDirectory } from './store/atomic-write.js';
 import { prepareConversation, stopCodexPreparations, type PreparedConversation } from './terminal/codex-conversation.js';
 import { agentRecordsFrom } from '@shared/agent-sessions.js';
-import type { AgentNotReopened, JiraIssue, TerminalGroup } from '@shared/contracts.js';
+import type { AgentNotReopened, JiraIssue, RepoPulls, TerminalGroup } from '@shared/contracts.js';
 import type { VaultState } from '@shared/vault.js';
 import { VaultFiles, removeExpiredFiles } from './vault/vault-files.js';
 import { VaultStore } from './vault/vault-store.js';
 import { DecisionService } from './decisions/decision-service.js';
-import { awaitsAnswer, type DecisionCard } from '@shared/decisions.js';
+import { awaitsAnswer, isPullReviewCard, type DecisionCard } from '@shared/decisions.js';
+import { cardsForClosedPulls } from './review/review-cards.js';
 import { answeringTab, answerKeystrokes, releaseAnswers } from '@shared/card-answer.js';
 
 /**
@@ -320,9 +321,12 @@ async function bootstrap(): Promise<void> {
           .tick(pullMonitor.rows())
           .then(() => dashboardWindow.send(IpcChannel.AutoRunsChanged, autoRuns.all()));
         void runAutomations();
+        closeClosedPullCards(pullMonitor.rows());
       },
     );
 
+  /** Assigned once the decision service exists, further down; a poll before that closes nothing. */
+  let closeClosedPullCards: (repos: readonly RepoPulls[]) => void = () => undefined;
   let pullMonitor = buildPullMonitor();
 
   // The token lives here, encrypted, and never crosses back to the renderer.
@@ -539,8 +543,14 @@ async function bootstrap(): Promise<void> {
     (state) => {
       dashboardWindow.send(IpcChannel.DecisionsChanged, state);
     },
-    (card) => typeCardAnswer(card),
+    /*
+     * A card of the app's own pull request review is answered by the review, never typed into a
+     * terminal: it has no conversation, and its "Approve" is meant for nobody's prompt.
+     */
+    (card) => (isPullReviewCard(card) ? answerReviewCard(card) : typeCardAnswer(card)),
   );
+  /** Assigned once the review service exists, further down. */
+  let answerReviewCard: (card: DecisionCard) => void = () => undefined;
   await decisionService.start(new Date());
   app.on('will-quit', () => {
     decisionService.stop();
@@ -548,6 +558,14 @@ async function bootstrap(): Promise<void> {
   // A card about a ticket that has since been finished asks a question nobody needs answered.
   closeDoneDecisions = (issues) => {
     void decisionService.closeDoneTickets(issues, new Date());
+  };
+  // A review card about a pull request that has been merged or closed asks about nothing any more.
+  closeClosedPullCards = (repos) => {
+    void (async () => {
+      for (const card of cardsForClosedPulls(decisionService.state().cards, repos)) {
+        await decisionService.close(card.id, 'The pull request is no longer open', new Date());
+      }
+    })();
   };
 
   /** A minute, which is finer than the shortest lifetime the form offers. */
@@ -588,11 +606,19 @@ async function bootstrap(): Promise<void> {
       writePayload: writeReviewPayload,
       submitReview,
       retract: dismissReview,
+      cards: {
+        open: () => decisionService.state().cards,
+        create: (card) => decisionService.create(card),
+        close: (id, reason) => decisionService.close(id, reason, new Date()),
+      },
     },
     (state) => dashboardWindow.send(IpcChannel.PullReviewChanged, state),
   );
   await pullReviewService.load();
   startAutomationReview = (pull) => pullReviewService.startRequestedReview(pull);
+  answerReviewCard = (card) => {
+    void pullReviewService.answerCard(card);
+  };
 
   /** The connection as the renderer may see it: everything except the token. */
   const jiraConfig = (): JiraConfig => {

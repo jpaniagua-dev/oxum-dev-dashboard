@@ -919,7 +919,8 @@ user's own identity, on a colleague's work.
   make the result depend on which one the CLI keeps; and the port shown is the one the process
   **announced**, since the probe can go stale between the bind and the launch.
 - **The one verdict that writes is the one a parse failure cannot reach.** Four verdicts: `approve`
-  posts nothing, `comment` posts nothing until clicked, `request-changes` posts, and `unclear`, the
+  posts nothing, `comment` posts nothing until clicked or answered on its card, `request-changes`
+  posts, and `unclear`, the
   fallback for an unreadable answer, posts nothing. Reversing that, so a garbled answer fell back to
   the posting verdict, is the only way this feature could block a colleague's merge with nobody
   having chosen it. `comment` was not asked for and earns its place: without a middle rung a model
@@ -929,7 +930,38 @@ user's own identity, on a colleague's work.
   exists for. `Approve` carries no dialog either, on request and rightly: a box answered twenty
   times a day is a reflex, not a decision. Its safety is preconditions a fast click cannot outrun,
   all re-checked in the main process at the moment of the click, and a refusal that **names both
-  shas** when the head has moved.
+  shas** when the head has moved. ⚠️ **"Approve" answered on a review's Decisions card is that
+  click** (since 2026-12-02): the owner's own gesture, typed in the tab, never the run's. The card
+  only proposes it, and the answer goes through the same `decideManual` gates at the moment it is
+  given (writes on, `gh` signed in, open, not a draft, not his own), pinned to the head the card was
+  about. A rule can start a review; nothing but its owner's answer or click can approve.
+- **Every review leaves one Decisions card, manual or started by a rule** (on request, 2026-12-02:
+  the run is headless, and its owner could not tell whether anything had been said on GitHub in
+  his name). Built in `review-cards.ts` (pure), written after the posting phase by
+  `fileReviewCards`, in this order of outcomes:
+  - review unreadable or failed (`unclear`) → `info` with the error;
+  - your own pull request or a draft → `info` only, since nothing is ever posted there;
+  - `request-changes` posted → `info`, "changes requested (k blocking)", linking the posted review;
+    post failed → `info` saying nothing was posted; `unknown` → `info` saying it **may** have been;
+    refused by a gate (writes off, head moved, already posted, a block of yours) → `info` with the
+    gate's sentence;
+  - writing impossible right now (setting off, `gh` signed out) → `info`, since asking a question
+    whose answer would be refused is a question with no answer;
+  - remarks, none posted by the verdict → `question`, options exactly `Post the remarks` / `Post
+    nothing`; the first posts a COMMENT review with the inline comments, pinned to the reviewed head
+    (moved: nothing posted, an `info` card names both shas);
+  - nothing to remark → `question`, options exactly `Approve` / `I'll look myself`; the first is
+    the review-backed approve above.
+  The verdict decides what posts by itself; the `blocking` flags only decide how remarks are listed.
+  Any other answer, a typed one included, posts nothing, and every answer acted on leaves an `info`
+  card saying what came of it (`followUpCard`). A single pull request asked for and skipped as too
+  large leaves an `info` card too: a rule's review must not end in silence.
+- **One open card per pull request.** Writing a card closes the open cards of the same pull
+  request first (`openCardsOf`), so a newer review, or the follow-up of an answer, replaces what
+  was said before; a pull request that leaves the open list closes its cards
+  (`cardsForClosedPulls`, after each pull poll), only on a repository that answered, by the rule
+  `blindTo` sets for the rules. An answer whose card is about a head the stored review no longer is
+  posts nothing (`replaced`).
 - **A draft and your own pull request are reviewed and never posted to.** Not taste for the second:
   GitHub refuses both `--approve` and `--request-changes` on your own, so posting would surface as
   an API error at the end of a run that cost minutes, and `decideAction` makes that 422 unreachable
@@ -2887,7 +2919,8 @@ Added in 14.0.0, in the place of the Triage tab, on request (2026-11-30). Its ow
 using the sprint analysis, and wanted instead one place listing what his agents need from him, read
 when he chooses rather than when an agent decides, with a count on the tab and **no notification**.
 
-- **The protocol is a folder of files, and the app is only its reader.** An agent writes one JSON
+- **The protocol is a folder of files, and the app is its reader** (and the writer of its own
+  review's cards, below). An agent writes one JSON
   file per card into `AppPaths.decisions()`, waits on that file from a background process, and wakes
   when the answer is written into it. Nothing else connects the two: no IPC, no port, no knowledge
   of which skill or CLI asked. Any agent that can write a file can use the tab, and the tab works
@@ -2973,6 +3006,24 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   `restoreAgentSessions` takes a `resumePrompt` and passes one generic sentence naming the card,
   which Claude Code accepts as a positional prompt beside `--resume`. Worded for any agent: the app
   knows the conversation wrote the card, not how.
+- **The app writes cards too, for its own pull request review** (since 2026-12-02; see "Every
+  review leaves one Decisions card" under "Reviewing a pull request"). The protocol does not change:
+  `DecisionService.create` writes the same file through `serializeCard` and `atomicWriteFile`, and
+  refuses an id a file already holds, since an id is a card's whole identity and writing over
+  another writer's card would answer for it; `close` goes through the re-reading `rewrite` like
+  every other write. The rules that keep those cards apart:
+  - **They are named by their source**: `skill: "pull-review"`, no conversation, and
+    `source.pull` (`slug`, `number`, the reviewed `headSha`), a field old cards and agents' cards
+    simply lack (`pull: null`). `readPull` is strict, since an answer on such a card can approve:
+    a slug that is not `owner/repo`, a number that is not a positive integer or a sha that is not
+    hex names nothing. `isPullReviewCard` needs all three.
+  - ⚠️ **Their answers go to the review, never to a terminal.** `onAnswered` routes them to
+    `PullReviewService.answerCard` in `main/index.ts`; they have no conversation, so `answeringTab`
+    matches nothing, and `answerKeystrokes` refuses them as well, being the function that makes
+    keys. An "Approve" pasted into some agent's prompt would be an instruction nobody meant for it.
+  - **The tab shows them without the free answer field**, since the review acts on its closed
+    answers only and a typed sentence would be read by nobody, and says `From the pull request
+    review` where an agent's card offers its tab.
 - **What went with the Triage tab, and what did not.** The panel and its markup went in 14.0.0, and
   the rest of the analysis after it (see "Triage tab: removed after 14.0.0"). A stored
   `activeStrip: 'triage'` or `triageHeight` still reopens on this tab at the same height.

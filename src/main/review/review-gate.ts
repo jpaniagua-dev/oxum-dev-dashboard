@@ -63,9 +63,9 @@ export function decideAction(verdict: PullVerdict, input: GateInput): ReviewActi
     case 'approve':
       // Never automatic, and this is the asymmetry the whole feature is built on: the write that
       // unblocks a merge stays a human click, the write that stops one is what the run is for.
-      return { kind: 'none', reason: 'Approving is a click, never a run' };
+      return { kind: 'none', reason: 'Approving is a click or an answer on its Decisions card, never a run' };
     case 'comment':
-      return { kind: 'none', reason: 'Nothing blocking: post the remarks yourself if they are worth it' };
+      return { kind: 'none', reason: 'Nothing blocking: the remarks are posted only if you say so, on the row or on its Decisions card' };
     case 'unclear':
       // The fallback of an answer that could not be read. It must never reach a write: that is what
       // keeps a parse failure from putting text on a colleague's pull request.

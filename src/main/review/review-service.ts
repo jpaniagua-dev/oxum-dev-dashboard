@@ -10,6 +10,7 @@ import type {
 } from '@shared/contracts.js';
 import type { AgentProfile } from '@shared/agent-profile.js';
 import type { ReviewStart, TargetPull } from '@shared/automation.js';
+import type { DecisionCard, DecisionResult } from '@shared/decisions.js';
 import { reviewKey } from '@shared/pull-review.js';
 import { PR_FILE_SOFT_LIMIT } from '@shared/pull-review.js';
 import { readProgress } from '../agent/agent-progress.js';
@@ -23,6 +24,17 @@ import {
   readMarkerSha,
   type ReviewPayload,
 } from './review-body.js';
+import {
+  APPROVE,
+  followUpCard,
+  openCardsOf,
+  POST_REMARKS,
+  pullOfCard,
+  reviewCard,
+  skippedCard,
+  type AnswerOutcome,
+  type ReviewPost,
+} from './review-cards.js';
 import { commentableRanges } from './review-diff.js';
 import { PER_PR_TIMEOUT_MS, RUN_TIMEOUT_MS } from './review-limits.js';
 import { parseReview } from './review-parse.js';
@@ -106,6 +118,13 @@ export interface ReviewPorts {
     replacementPath: string | null;
   }) => Promise<WriteOutcome>;
   readonly submitReview: (input: { slug: string; number: number; payloadPath: string }) => Promise<WriteOutcome>;
+  /** The Decisions folder, where every review leaves a card. */
+  readonly cards: {
+    /** The open cards, as the folder was last read. */
+    readonly open: () => readonly DecisionCard[];
+    readonly create: (card: DecisionCard) => Promise<DecisionResult>;
+    readonly close: (id: string, reason: string) => Promise<DecisionResult>;
+  };
 }
 
 export class PullReviewService {
@@ -235,6 +254,11 @@ export class PullReviewService {
         }
       }
       await this.store.write();
+      // One pull request asked for and none reviewed: said on a card, or a rule's review would end
+      // in silence, which is the very thing the cards exist to end.
+      if (target.kind === 'pull' && skipped.tooLarge > 0) {
+        await this.fileSkipped(repos, target.projectId, target.number);
+      }
       this.running = false;
       return this.push();
     }
@@ -253,6 +277,8 @@ export class PullReviewService {
     this.push();
 
     const deadline = Date.now() + RUN_TIMEOUT_MS;
+    const reviewed: PullTarget[] = [];
+    const posts = new Map<string, { post: ReviewPost; draft: boolean }>();
     try {
       for (const entry of selected) {
         if (this.controller.signal.aborted) {
@@ -266,6 +292,7 @@ export class PullReviewService {
         }
         const review = await this.reviewOne(entry, login);
         this.store.save(review);
+        reviewed.push(entry);
         this.advance({ done: (this.progress?.done ?? 0) + 1 });
         await this.store.write();
       }
@@ -282,7 +309,10 @@ export class PullReviewService {
           if (this.controller.signal.aborted) {
             break;
           }
-          await this.postOne(entry, login);
+          const posted = await this.postOne(entry, login);
+          if (posted !== null) {
+            posts.set(reviewKey(entry.slug, entry.pull.number), posted);
+          }
         }
       }
     } catch (failure) {
@@ -292,6 +322,7 @@ export class PullReviewService {
         this.store.saveRun({ slug, ranAt, skipped, deferred, error: this.error });
       }
       await this.store.write();
+      await this.fileReviewCards(reviewed, posts, login);
       this.running = false;
       this.progress = null;
       this.controller = null;
@@ -437,10 +468,10 @@ export class PullReviewService {
    * that was just made: minutes passed while the model read the patch, and a push in that window
    * means the verdict is about a commit that is no longer what would merge.
    */
-  private async postOne(entry: PullTarget, login: string): Promise<void> {
+  private async postOne(entry: PullTarget, login: string): Promise<{ post: ReviewPost; draft: boolean } | null> {
     const review = this.store.get(entry.slug, entry.pull.number);
     if (review === undefined) {
-      return;
+      return null;
     }
 
     const fresh = await this.ports.readDetail(entry.slug, entry.pull.number);
@@ -460,15 +491,194 @@ export class PullReviewService {
       aborted: this.controller?.signal.aborted === true,
     };
 
+    const draft = fresh.value?.isDraft ?? entry.pull.isDraft;
     const action = decideAction(review.verdict, gate);
     if (action.kind === 'none') {
       // Not an error and not silence either: the row says which gate refused, because each one has
       // a different fix and "not posted" on its own sends the reader to the code.
       this.store.save({ ...review, error: review.error ?? action.reason });
-      return;
+      return { post: { kind: 'refused', reason: action.reason }, draft };
     }
 
-    await this.submit(review, action.event, login);
+    const { outcome, folded } = await this.submit(review, action.event, login);
+    switch (outcome.kind) {
+      case 'posted':
+        return { post: { kind: 'posted', event: 'request-changes', url: outcome.url, folded }, draft };
+      case 'failed':
+        return { post: { kind: 'failed', message: outcome.message }, draft };
+      case 'unknown':
+        return { post: { kind: 'unknown', message: outcome.message }, draft };
+    }
+  }
+
+  /**
+   * One card per pull request this run reviewed, saying what happened or asking what to do.
+   *
+   * After the posting phase, so a card about a blocking review says whether it was posted. Never
+   * throws: a folder that refuses a card must not take the run's record down with it.
+   */
+  private async fileReviewCards(
+    reviewed: readonly PullTarget[],
+    posts: ReadonlyMap<string, { post: ReviewPost; draft: boolean }>,
+    login: string,
+  ): Promise<void> {
+    const writesBlocked = !this.settings().reviewWritesEnabled
+      ? 'Writing to GitHub is turned off in the settings'
+      : login.length === 0
+        ? 'gh is not signed in'
+        : null;
+    for (const entry of reviewed) {
+      const review = this.store.get(entry.slug, entry.pull.number);
+      if (review === undefined) {
+        continue;
+      }
+      const posted = posts.get(reviewKey(entry.slug, entry.pull.number));
+      await this.fileCard(
+        reviewCard({
+          review,
+          post: posted?.post ?? { kind: 'refused', reason: 'The run stopped before this one was posted' },
+          draft: posted?.draft ?? entry.pull.isDraft,
+          writesBlocked,
+          url: entry.pull.url,
+          now: new Date(),
+          nonce: nonce(),
+        }),
+      );
+    }
+  }
+
+  /** The card of a single pull request asked for and left out for being too large to read honestly. */
+  private async fileSkipped(repos: readonly RepoPulls[], projectId: string, number: number): Promise<void> {
+    const repo = repos.find((entry) => entry.projectId === projectId);
+    const pull = repo?.pulls.find((entry) => entry.number === number);
+    if (repo?.slug == null || pull === undefined) {
+      return;
+    }
+    await this.fileCard(
+      skippedCard({
+        slug: repo.slug,
+        number,
+        headSha: pull.headSha,
+        authorLogin: pull.authorLogin,
+        url: pull.url,
+        reason: `It changes ${String(pull.changedFiles)} files, past what one review reads honestly, so it was not read in part`,
+        now: new Date(),
+        nonce: nonce(),
+      }),
+    );
+  }
+
+  /**
+   * Writes one card, closing the open cards of the same pull request first.
+   *
+   * One open card per pull request: a newer review, or the answer to the previous card, replaces
+   * what was said before, and two cards about one pull request would ask two questions of which
+   * only the newest is about the head that matters.
+   */
+  private async fileCard(card: DecisionCard): Promise<void> {
+    const pull = card.source.pull;
+    if (pull === null) {
+      return;
+    }
+    try {
+      for (const previous of openCardsOf(this.ports.cards.open(), pull.slug, pull.number)) {
+        await this.ports.cards.close(previous.id, 'A newer card about this pull request replaced it');
+      }
+      const written = await this.ports.cards.create(card);
+      if (!written.ok) {
+        console.warn(`[pull-review] ${written.message}`);
+      }
+    } catch (error) {
+      console.warn(`[pull-review] could not file the card: ${String(error)}`);
+    }
+  }
+
+  /**
+   * Acts on the answer given to one of this review's cards, then says what came of it on a card.
+   *
+   * Only the closed answers the card offered, given in the Decisions tab: "Post the remarks" posts
+   * a comment review, "Approve" approves, and anything else does nothing. Both re-check every
+   * precondition at this moment, as a click on the row would, and are pinned to the head the card
+   * was about: a head that moved since is a commit nobody reviewed, and nothing is posted about it.
+   * An approval given here is its owner's own gesture, made on the card instead of on the row.
+   */
+  async answerCard(card: DecisionCard): Promise<void> {
+    const pull = pullOfCard(card);
+    const answer = card.answer;
+    if (pull === null || answer === null || card.state !== 'answered' || answer.via !== 'dashboard') {
+      return;
+    }
+    const text = answer.text.trim();
+    if (!card.options.includes(text)) {
+      return;
+    }
+    const event: ReviewEvent | null = text === POST_REMARKS ? 'COMMENT' : text === APPROVE ? 'APPROVE' : null;
+    if (event === null) {
+      return;
+    }
+    const review = this.store.get(pull.slug, pull.number);
+    const outcome: AnswerOutcome =
+      review === undefined || review.headSha !== pull.headSha
+        ? { kind: 'replaced' }
+        : await this.manualPost(review, event, true);
+    await this.fileCard(followUpCard({ answered: card, pull, outcome, now: new Date(), nonce: nonce() }));
+    this.push();
+  }
+
+  /**
+   * One review event asked for by a person, on the row or on a card, with every gate re-checked.
+   *
+   * `pinned` is a card's: the comment it offered was about one commit, and is posted about that
+   * commit or not at all. The row's comment and request-changes may land on a head that moved,
+   * which changes nothing on the merge; an approval is pinned in every case, by `decideManual`.
+   */
+  private async manualPost(review: PullReview, event: ReviewEvent, pinned: boolean): Promise<AnswerOutcome> {
+    const login = await this.ports.viewerLogin();
+    this.writesBlocked = login.length === 0 ? 'gh is not signed in' : null;
+
+    const fresh = await this.ports.readDetail(review.slug, review.number);
+    if (fresh.value === null) {
+      return { kind: 'refused', reason: fresh.error ?? 'Could not read the pull request' };
+    }
+    const existing = await this.ports.readReviews(review.slug, review.number);
+    const reviews = existing.value ?? [];
+    const liveSha = fresh.value.headSha;
+    const current = liveSha.length > 0 && liveSha === review.headSha;
+
+    const action = decideManual(event, {
+      writesEnabled: this.settings().reviewWritesEnabled,
+      viewerLogin: login,
+      dryRun: false,
+      postable: review.postable,
+      state: fresh.value.state,
+      isDraft: fresh.value.isDraft,
+      headMoved: pinned && !current,
+      alreadyPostedAtHead:
+        event === 'APPROVE' ? false : PullReviewService.alreadyPostedAtHead(reviews, login, review.headSha),
+      humanBlockPresent: false,
+      aborted: false,
+      reviewIsCurrent: current,
+    });
+    if (action.kind === 'none') {
+      return (event === 'APPROVE' || pinned) && liveSha.length > 0 && !current
+        ? { kind: 'moved', reviewed: review.headSha, live: liveSha }
+        : { kind: 'refused', reason: action.reason };
+    }
+
+    const { outcome, folded } = await this.submit(review, action.event, login);
+    switch (outcome.kind) {
+      case 'posted':
+        return {
+          kind: 'posted',
+          event: action.event === 'APPROVE' ? 'approve' : action.event === 'COMMENT' ? 'comment' : 'request-changes',
+          url: outcome.url,
+          folded,
+        };
+      case 'failed':
+        return { kind: 'failed', message: outcome.message };
+      case 'unknown':
+        return { kind: 'unknown', message: outcome.message };
+    }
   }
 
   /**
@@ -566,39 +776,13 @@ export class PullReviewService {
       return this.push();
     }
 
-    const login = await this.ports.viewerLogin();
-    this.writesBlocked = login.length === 0 ? 'gh is not signed in' : null;
-
-    const fresh = await this.ports.readDetail(slug, number);
-    const existing = await this.ports.readReviews(slug, number);
-    const reviews = existing.value ?? [];
-    const liveSha = fresh.value?.headSha ?? '';
-
-    const action = decideManual(event, {
-      writesEnabled: this.settings().reviewWritesEnabled,
-      viewerLogin: login,
-      dryRun: false,
-      postable: review.postable,
-      state: fresh.value?.state ?? 'UNKNOWN',
-      isDraft: fresh.value?.isDraft ?? true,
-      // A manual comment is allowed on a head that moved; only the approve gate cares, below.
-      headMoved: false,
-      alreadyPostedAtHead: event === 'APPROVE' ? false : PullReviewService.alreadyPostedAtHead(reviews, login, review.headSha),
-      humanBlockPresent: false,
-      aborted: false,
-      reviewIsCurrent: liveSha.length > 0 && liveSha === review.headSha,
-    });
-
-    if (action.kind === 'none') {
-      this.error =
-        event === 'APPROVE' && liveSha.length > 0 && liveSha !== review.headSha
-          ? `Reviewed ${review.headSha.slice(0, 7)}, the head is now ${liveSha.slice(0, 7)}. Review it again.`
-          : action.reason;
-      return this.push();
-    }
-
-    this.error = null;
-    await this.submit(review, action.event, login);
+    const result = await this.manualPost(review, event, false);
+    this.error =
+      result.kind === 'refused'
+        ? result.reason
+        : result.kind === 'moved'
+          ? `Reviewed ${result.reviewed.slice(0, 7)}, the head is now ${result.live.slice(0, 7)}. Review it again.`
+          : null;
     return this.push();
   }
 
@@ -776,6 +960,11 @@ export class PullReviewService {
 
 function now(): string {
   return new Date().toISOString();
+}
+
+/** Keeps two cards minted in the same millisecond apart. Not a secret, only a tiebreaker. */
+function nonce(): string {
+  return Math.random().toString(36).slice(2, 6);
 }
 
 /** What a row says once a 422 sent the remarks back into the body and that second post landed. */

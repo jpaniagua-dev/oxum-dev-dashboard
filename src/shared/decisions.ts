@@ -35,12 +35,40 @@ export interface DecisionAnswer {
   readonly via: string;
 }
 
+/** The pull request and the head a card of the app's own review is about. */
+export interface DecisionPull {
+  /** `owner/repo`. */
+  readonly slug: string;
+  readonly number: number;
+  /** The head the review read. An answer acts only while this is still the head. */
+  readonly headSha: string;
+}
+
 /** Who wrote the card: the conversation is what finds the tab, the pid is only a fallback. */
 export interface DecisionSource {
   readonly session: string | null;
   readonly pid: number | null;
   readonly skill: string | null;
   readonly cwd: string | null;
+  /**
+   * Set only on the cards this app's pull request review writes, `null` on every agent's card.
+   * Optional on disk, so a card written before the field, or by an agent, reads as before.
+   */
+  readonly pull: DecisionPull | null;
+}
+
+/**
+ * The `skill` of a card the app's own pull request review wrote.
+ *
+ * Its answers are acted on by the review, in the main process, and never typed into a terminal:
+ * the card has no conversation, and an "Approve" pasted into some agent's prompt would be an
+ * instruction nobody meant for it.
+ */
+export const PULL_REVIEW_SKILL = 'pull-review';
+
+/** Whether a card is one the app's pull request review wrote, which only the review may answer. */
+export function isPullReviewCard(card: DecisionCard): boolean {
+  return card.source.skill === PULL_REVIEW_SKILL && card.source.pull !== null && card.source.session === null;
 }
 
 export interface DecisionCard {
@@ -121,7 +149,37 @@ function readSource(value: unknown): DecisionSource {
     pid: typeof pid === 'number' && Number.isInteger(pid) && pid > 0 ? pid : null,
     skill: optionalText(entry['skill']),
     cwd: optionalText(entry['cwd']),
+    pull: readPull(entry['pull']),
   };
+}
+
+/**
+ * The pull request a card is about, or `null` for anything that is not exactly one.
+ *
+ * Strict, because an answer on such a card can approve a pull request: a slug that is not
+ * `owner/repo`, a number that is not a positive integer or a sha that is not hex names nothing the
+ * review may act on.
+ */
+function readPull(value: unknown): DecisionPull | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const entry = value as Record<string, unknown>;
+  const slug = entry['slug'];
+  const number = entry['number'];
+  const headSha = entry['headSha'];
+  if (
+    typeof slug !== 'string' ||
+    !/^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.\.?$)[\w.-]+$/.test(slug) ||
+    typeof number !== 'number' ||
+    !Number.isInteger(number) ||
+    number <= 0 ||
+    typeof headSha !== 'string' ||
+    !/^[0-9a-f]{0,40}$/i.test(headSha)
+  ) {
+    return null;
+  }
+  return { slug, number, headSha: headSha.toLowerCase() };
 }
 
 /**

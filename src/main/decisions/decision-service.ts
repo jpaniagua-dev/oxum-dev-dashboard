@@ -154,6 +154,39 @@ export class DecisionService {
     );
   }
 
+  /**
+   * Writes a new card into the folder, the way an agent's writer does.
+   *
+   * The app's own pull request review is the one writer inside this process. Same file, same
+   * `serializeCard`, same atomic write, and a file already holding that id is left alone: an id is
+   * the card's whole identity, and writing over another writer's card would answer for it.
+   */
+  async create(card: DecisionCard): Promise<DecisionResult> {
+    if (!DECISION_ID_PATTERN.test(card.id)) {
+      return { ok: false, message: 'That card id could not be read' };
+    }
+    const path = join(this.folder, `${card.id}.json`);
+    try {
+      await stat(path);
+      return { ok: false, message: 'A card with that id is already in the folder' };
+    } catch {
+      // Free, which is the expected answer.
+    }
+    try {
+      await mkdir(this.folder, { recursive: true });
+      await atomicWriteFile(path, serializeCard(card));
+    } catch (error) {
+      return { ok: false, message: `Could not write the card: ${String(error)}` };
+    }
+    await this.refresh();
+    return { ok: true, message: `Created: ${card.title}` };
+  }
+
+  /** Closes one open card with a reason; a card that is no longer open is left as it is. */
+  async close(id: string, reason: string, now: Date): Promise<DecisionResult> {
+    return this.rewrite(id, (card) => closeCard(card, reason, now.toISOString()), 'Closed');
+  }
+
   async dismiss(id: string, now: Date): Promise<DecisionResult> {
     return this.rewrite(
       id,

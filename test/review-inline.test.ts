@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppSettings, PullFinding, PullRequest, RepoPulls } from '../src/shared/contracts.js';
+import type { PullFinding } from '../src/shared/contracts.js';
 import { annotatePatch, commentableRanges, hunkHolding } from '../src/main/review/review-diff.js';
 import { parseReview } from '../src/main/review/review-parse.js';
 import {
@@ -10,10 +10,10 @@ import {
   buildReviewBody,
   buildReviewPayload,
   describePost,
-  type ReviewPayload,
 } from '../src/main/review/review-body.js';
-import { classify, type WriteOutcome } from '../src/main/github/gh-write.js';
+import { classify } from '../src/main/github/gh-write.js';
 import { MAX_SUGGESTION_LINES } from '../src/main/review/review-limits.js';
+import { HEAD, PATCH, WORKSPACE, harness } from './review-harness.js';
 
 /*
  * The review's remarks on the lines of the diff.
@@ -23,45 +23,7 @@ import { MAX_SUGGESTION_LINES } from '../src/main/review/review-limits.js';
  * name, which findings are placed on them, and what the single request carries.
  */
 
-const { root } = vi.hoisted(() => ({ root: { path: '' } }));
-vi.mock('electron', () => ({ app: { getPath: () => root.path } }));
-
-const { DEFAULT_SETTINGS } = await import('../src/main/store/settings-store.js');
-const { PullReviewService } = await import('../src/main/review/review-service.js');
-
-const WORKSPACE = 'C:/Users/dev/hubfolder';
-
-const PATCH = [
-  'diff --git a/src/list.ts b/src/list.ts',
-  'index 1111111..2222222 100644',
-  '--- a/src/list.ts',
-  '+++ b/src/list.ts',
-  '@@ -10,3 +10,4 @@ export class List {',
-  '   const a = 1;',
-  '-  const b = 2;',
-  '+  const c = 3;',
-  '+  const d = 4;',
-  '   return a;',
-  '@@ -40,2 +41,2 @@ export class List {',
-  '   first();',
-  '-  second();',
-  '+  third();',
-  'diff --git a/src/other.ts b/src/other.ts',
-  'new file mode 100644',
-  '--- /dev/null',
-  '+++ b/src/other.ts',
-  '@@ -0,0 +1,2 @@',
-  '+one',
-  '+two',
-  'diff --git a/src/gone.ts b/src/gone.ts',
-  'deleted file mode 100644',
-  '--- a/src/gone.ts',
-  '+++ /dev/null',
-  '@@ -1,2 +0,0 @@',
-  '-x',
-  '-y',
-  '',
-].join('\n');
+vi.mock('electron', () => ({ app: { getPath: () => process.env['OXUM_TEST_USER_DATA'] ?? '' } }));
 
 describe('commentableRanges', () => {
   it('reads the new-file lines each hunk shows, and none of a deleted file', () => {
@@ -288,82 +250,6 @@ describe('classify', () => {
  * The service, with every port a fake
  * ------------------------------------------------------------------ */
 
-const HEAD = 'c'.repeat(40);
-
-function pull(): PullRequest {
-  return {
-    number: 7,
-    title: 'Add a list',
-    url: 'https://github.com/octo/demo/pull/7',
-    branch: 'PROJ-1-list',
-    authorLogin: 'octo-author',
-    isDraft: false,
-    review: 'review-required',
-    checks: 'passing',
-    passed: 1,
-    failed: 0,
-    pending: 0,
-    isAuthor: false,
-    isReviewer: true,
-    createdAt: '2026-12-01T08:00:00Z',
-    updatedAt: '2026-12-01T08:00:00Z',
-    headSha: HEAD,
-    changedFiles: 3,
-  };
-}
-
-function repos(): RepoPulls[] {
-  return [{ projectId: 'demo', label: 'demo', slug: 'octo/demo', pulls: [pull()], checkedAt: '2026-12-01T08:00:00Z', error: null }];
-}
-
-interface Harness {
-  readonly service: InstanceType<typeof PullReviewService>;
-  readonly payloads: ReviewPayload[];
-}
-
-function harness(answer: object, outcomes: WriteOutcome[]): Harness {
-  const payloads: ReviewPayload[] = [];
-  const settings: AppSettings = { ...DEFAULT_SETTINGS, reviewWritesEnabled: true, workspaceRoot: WORKSPACE };
-  const service = new PullReviewService(
-    () => settings,
-    repos,
-    () => null,
-    {
-      readDetail: async () => ({
-        value: {
-          number: 7,
-          title: 'Add a list',
-          body: '',
-          branch: 'PROJ-1-list',
-          baseRef: 'main',
-          headSha: HEAD,
-          baseSha: 'b'.repeat(40),
-          authorLogin: 'octo-author',
-          isDraft: false,
-          state: 'OPEN',
-          changedFiles: 3,
-        },
-        error: null,
-      }),
-      readPatch: async () => ({ value: PATCH, error: null }),
-      readBotFindings: async () => ({ value: [], error: null }),
-      readReviews: async () => ({ value: [], error: null }),
-      patchPaths: () => ['src/list.ts', 'src/other.ts', 'src/gone.ts'],
-      runAgent: async () => ({ ok: true, answer: JSON.stringify(answer), error: null }),
-      viewerLogin: async () => 'octo-me',
-      writeBody: async () => join(root.path, 'body.md'),
-      writePayload: async (_slug, _number, _sha, payload) => {
-        payloads.push(payload);
-        return join(root.path, `payload-${String(payloads.length)}.json`);
-      },
-      retract: async () => ({ kind: 'failed', message: 'not in this test' }),
-      submitReview: async () => outcomes.shift() ?? { kind: 'failed', message: 'no more outcomes' },
-    },
-    () => undefined,
-  );
-  return { service, payloads };
-}
-
 const BLOCKING_ANSWER = {
   verdict: 'request-changes',
   summary: 'One thing to fix.',
@@ -374,15 +260,18 @@ const BLOCKING_ANSWER = {
 };
 
 describe('PullReviewService posting', () => {
+  let folder = '';
   beforeEach(async () => {
-    root.path = await mkdtemp(join(tmpdir(), 'oxum-review-inline-'));
+    folder = await mkdtemp(join(tmpdir(), 'oxum-review-inline-'));
+    process.env['OXUM_TEST_USER_DATA'] = folder;
   });
   afterEach(async () => {
-    await rm(root.path, { recursive: true, force: true });
+    delete process.env['OXUM_TEST_USER_DATA'];
+    await rm(folder, { recursive: true, force: true });
   });
 
   it('posts a blocking review in ONE request, its placed remark on the line and the rest in the body', async () => {
-    const { service, payloads } = harness(BLOCKING_ANSWER, [{ kind: 'posted', reviewId: 1, url: 'https://github.com/octo/demo/pull/7#r1' }]);
+    const { service, payloads } = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: 'https://github.com/octo/demo/pull/7#r1' }] });
     await service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(payloads).toHaveLength(1);
     const [payload] = payloads;
@@ -395,10 +284,13 @@ describe('PullReviewService posting', () => {
   });
 
   it('retries ONCE with every remark in the body when GitHub refuses the lines with a 422', async () => {
-    const { service, payloads } = harness(BLOCKING_ANSWER, [
-      { kind: 'failed', message: 'Unprocessable Entity: Line could not be resolved', status: 422 },
-      { kind: 'posted', reviewId: 2, url: '' },
-    ]);
+    const { service, payloads } = harness({
+      answer: BLOCKING_ANSWER,
+      outcomes: [
+        { kind: 'failed', message: 'Unprocessable Entity: Line could not be resolved', status: 422 },
+        { kind: 'posted', reviewId: 2, url: '' },
+      ],
+    });
     await service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(payloads).toHaveLength(2);
     expect(payloads[1]).not.toHaveProperty('comments');
@@ -414,18 +306,18 @@ describe('PullReviewService posting', () => {
       ...BLOCKING_ANSWER,
       findings: [{ path: '', line: null, title: 'Whole', blocking: true, body: 'Split it.' }],
     };
-    const refused = harness(nothingPlaced, [{ kind: 'failed', message: 'Unprocessable Entity', status: 422 }]);
+    const refused = harness({ answer: nothingPlaced, outcomes: [{ kind: 'failed', message: 'Unprocessable Entity', status: 422 }] });
     await refused.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(refused.payloads).toHaveLength(1);
 
-    const timedOut = harness(BLOCKING_ANSWER, [{ kind: 'unknown', message: 'The call timed out: it may have reached GitHub' }]);
+    const timedOut = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'unknown', message: 'The call timed out: it may have reached GitHub' }] });
     await timedOut.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(timedOut.payloads).toHaveLength(1);
     expect(timedOut.service.state().reviews['octo/demo#7']?.error).toContain('Check the pull request on GitHub');
   });
 
   it('claims the run before its first await, so a second rule firing in the same tick is told busy', async () => {
-    const { service } = harness(BLOCKING_ANSWER, [{ kind: 'posted', reviewId: 3, url: '' }]);
+    const { service } = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 3, url: '' }] });
     const target = { projectId: 'demo', slug: 'octo/demo', number: 7, headSha: HEAD };
     expect(service.startRequestedReview(target)).toEqual({ kind: 'started' });
     expect(service.startRequestedReview(target)).toEqual({ kind: 'busy' });
@@ -438,7 +330,7 @@ describe('PullReviewService posting', () => {
 
   it('reads a review stored before line comments existed as all in the body', async () => {
     await writeFile(
-      join(root.path, 'pull-reviews.json'),
+      join(folder, 'pull-reviews.json'),
       JSON.stringify({
         reviews: {
           'octo/demo#7': {
@@ -452,7 +344,7 @@ describe('PullReviewService posting', () => {
         runs: {},
       }),
     );
-    const { service } = harness(BLOCKING_ANSWER, []);
+    const { service } = harness({ answer: BLOCKING_ANSWER });
     await service.load();
     const [old] = service.state().reviews['octo/demo#7']?.findings ?? [];
     expect(old).toMatchObject({ inline: false, suggestion: null, startLine: null });

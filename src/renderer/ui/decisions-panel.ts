@@ -2,6 +2,7 @@ import {
   DECISION_ANSWER_MAX,
   DECISION_GROUPS,
   describeWaited,
+  isPullReviewCard,
   type DecisionCard,
   type DecisionResult,
   type DecisionsState,
@@ -190,7 +191,10 @@ export class DecisionsPanel {
         }
         article.append(options);
       }
-      article.append(this.answerRow(card, busy));
+      // The review acts on its closed answers only, so a free one would be read by nobody.
+      if (!isPullReviewCard(card)) {
+        article.append(this.answerRow(card, busy));
+      }
     }
 
     const message = this.messages.get(card.id);
@@ -208,6 +212,11 @@ export class DecisionsPanel {
       link.type = 'button';
       link.addEventListener('click', () => this.actions.onOpenUrl(url));
       row.append(link);
+    }
+    // Left by the pull request review, which answers it itself: there is no agent tab to point at.
+    if (isPullReviewCard(card)) {
+      row.append(createElement('span', { className: 'decision__orphan', text: 'From the pull request review' }));
+      return row;
     }
     const terminalId = view.tabFor(card.source.session);
     if (terminalId !== null) {

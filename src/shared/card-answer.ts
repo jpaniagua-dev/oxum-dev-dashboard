@@ -1,5 +1,5 @@
 import type { TerminalId, TerminalSession } from './contracts.js';
-import type { DecisionCard } from './decisions.js';
+import { isPullReviewCard, type DecisionCard } from './decisions.js';
 
 /**
  * A card answered in the Decisions tab, typed into the terminal of the agent that left it.
@@ -66,6 +66,11 @@ export function answerMessage(title: string, answer: string): string {
  */
 export function answerKeystrokes(card: DecisionCard): string | null {
   if (card.state !== 'answered' || card.answer === null || card.answer.via !== 'dashboard') {
+    return null;
+  }
+  // The pull request review's own cards are answered by the review, in the main process. Refused
+  // here as well as by their missing conversation, since this is the function that makes keys.
+  if (isPullReviewCard(card)) {
     return null;
   }
   if (card.answer.text.trim().length === 0) {

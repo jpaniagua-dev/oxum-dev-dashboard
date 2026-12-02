@@ -52,7 +52,25 @@ describe('parseDecisionCard', () => {
     const parsed = card();
     expect(parsed.kind).toBe('question');
     expect(parsed.options).toEqual(['Requester', 'Both']);
-    expect(parsed.source).toEqual({ session: 'conversation-1', pid: 4242, skill: 'ticket-intake', cwd: 'C:/work' });
+    expect(parsed.source).toEqual({
+      session: 'conversation-1',
+      pid: 4242,
+      skill: 'ticket-intake',
+      cwd: 'C:/work',
+      pull: null,
+    });
+  });
+
+  it('reads the pull request a review card is about, and nothing that is not exactly one', () => {
+    const pull = { slug: 'octo/demo', number: 7, headSha: 'ABCDEF1' };
+    const read = (value: unknown): unknown =>
+      card({ source: { session: null, skill: 'pull-review', pull: value } }).source.pull;
+    expect(read(pull)).toEqual({ slug: 'octo/demo', number: 7, headSha: 'abcdef1' });
+    expect(read({ ...pull, slug: '../escape' })).toBeNull();
+    expect(read({ ...pull, number: 0 })).toBeNull();
+    expect(read({ ...pull, number: 1.5 })).toBeNull();
+    expect(read({ ...pull, headSha: 'not-a-sha' })).toBeNull();
+    expect(read(undefined)).toBeNull();
   });
 
   it('refuses a card of another version, kind or state rather than guessing', () => {
@@ -191,6 +209,28 @@ describe('DecisionService', () => {
     await writeFile(join(folder, `${id}.json`), JSON.stringify(data), 'utf8');
     return id;
   }
+
+  it('creates a card in the shape agents write, and never over a file holding that id', async () => {
+    const made = card({ id: 'pull-review-octo-demo-7-abcdef1-x1', ticket: null, state: 'open' });
+    expect((await service.create(made)).ok).toBe(true);
+    const written = JSON.parse(await readFile(join(folder, `${made.id}.json`), 'utf8')) as Record<string, unknown>;
+    expect(written['version']).toBe(1);
+    expect(service.state().cards.map((entry) => entry.id)).toEqual([made.id]);
+
+    expect((await service.create({ ...made, title: 'Another' })).ok).toBe(false);
+    expect(parseDecisionCard(JSON.parse(await readFile(join(folder, `${made.id}.json`), 'utf8')), made.id)?.title).toBe(
+      made.title,
+    );
+    expect((await service.create({ ...made, id: '../escape' })).ok).toBe(false);
+  });
+
+  it('closes an open card with its reason, and leaves a settled one as it is', async () => {
+    const id = await put({ id: 'card-open-0001' });
+    expect((await service.close(id, 'The pull request is no longer open', new Date('2026-12-02T10:00:00Z'))).ok).toBe(true);
+    const closed = parseDecisionCard(JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8')), id);
+    expect(closed).toMatchObject({ state: 'closed', closedReason: 'The pull request is no longer open' });
+    expect((await service.close(id, 'again', new Date())).ok).toBe(false);
+  });
 
   it('lists the open cards only, and names the files it could not read', async () => {
     await put({ id: 'card-open-0001' });
