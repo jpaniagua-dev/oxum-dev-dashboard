@@ -217,6 +217,13 @@ export class AutomationStore {
     const fallback = await readStored(this.lastGoodFile);
     this.data = fallback.kind === 'read' ? fallback.data : EMPTY;
     this.frozen = aside === null;
+    // Written back at once: with the rules switched off nothing saves, and the next launch would
+    // find no file at all, which reads as a first launch.
+    if (fallback.kind === 'read' && !this.frozen) {
+      await atomicWriteFile(this.file, fallback.text).catch((error: unknown) => {
+        console.warn(`[automations] could not write the recovered rules back: ${String(error)}`);
+      });
+    }
     this.notice = describeRecovery(basename(this.file), aside, fallback.kind === 'read');
     console.error(`[automations] ${this.notice}`);
     return this.data;

@@ -122,5 +122,7 @@ describe('AutomationStore', () => {
     );
     // The copy is the fallback, not something a recovered launch rewrites.
     expect(await readFile(store.lastGoodFile, 'utf-8')).toBe(JSON.stringify(record('Morning')));
+    // Written back as the file, so a launch that saves nothing does not read a first launch next.
+    expect(await new AutomationStore(file, () => NOW).load()).toEqual(record('Morning'));
   });
 });

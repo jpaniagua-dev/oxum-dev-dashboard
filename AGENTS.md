@@ -66,7 +66,10 @@ exceptions:
     app cannot read may still be recoverable).
   - Each launch that reads the file whole copies it to `automations.last-good.json`, and an
     unreadable file falls back to that copy. A copy per launch, not per save: atomic saves already
-    cover a kill, and the copy is for what they cannot (a hand edit, a disk fault).
+    cover a kill, and the copy is for what they cannot (a hand edit, a disk fault). ⚠️ The recovered
+    rules are **written back as `automations.json` at once**: found in a dev run, with the rules
+    switched off nothing saves, and the next launch found no file at all, which reads as a first
+    launch and starts empty.
   - What the launch did is said in the Rules tab's warning box for the whole run
     (`AutomationStore.recovery`), not only in a log an installed build never shows.
 - **The renderer stays sandboxed**: no `fs`, no `child_process`, locked CSP, DOM built with
