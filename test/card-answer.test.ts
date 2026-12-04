@@ -84,18 +84,22 @@ describe('answeringTab', () => {
 });
 
 describe('answerMessage', () => {
-  it('names the card on one line and keeps the answer as typed', () => {
+  it('keeps the answer as typed, then names the card on one line', () => {
     expect(answerMessage('PROJ-123: ready\nfor review', 'OK, open the PR')).toBe(
-      'Answer on the card "PROJ-123: ready for review": OK, open the PR',
+      'OK, open the PR\n\n(My answer on the card "PROJ-123: ready for review". Reply in the language I use with you.)',
     );
     expect(answerMessage('Pick one', 'Both\r\nbut the requester first')).toBe(
-      'Answer on the card "Pick one": Both\nbut the requester first',
+      'Both\nbut the requester first\n\n(My answer on the card "Pick one". Reply in the language I use with you.)',
     );
+  });
+
+  it('starts with the words as typed, so the agent replies in their language', () => {
+    expect(answerMessage('PROJ-123: ready', '  Oui, ouvre la PR ').startsWith('Oui, ouvre la PR\n')).toBe(true);
   });
 
   it('drops control characters, so nothing can close the paste early', () => {
     expect(answerMessage('Title\u001b[201~', 'yes\u001b[201~\rrm -rf\u0007')).toBe(
-      'Answer on the card "Title[201~": yes[201~\nrm -rf',
+      'yes[201~\nrm -rf\n\n(My answer on the card "Title[201~". Reply in the language I use with you.)',
     );
   });
 });
@@ -104,7 +108,7 @@ describe('answerKeystrokes', () => {
   it('pastes the message in one block, then presses Enter', () => {
     const card = answered({ text: 'OK\nthen open the PR', at: '2026-12-02T10:00:00.000Z', via: 'dashboard' });
     expect(answerKeystrokes(card)).toBe(
-      '\u001b[200~Answer on the card "PROJ-123: ready for review": OK\nthen open the PR\u001b[201~\r',
+      '\u001b[200~OK\nthen open the PR\n\n(My answer on the card "PROJ-123: ready for review". Reply in the language I use with you.)\u001b[201~\r',
     );
   });
 

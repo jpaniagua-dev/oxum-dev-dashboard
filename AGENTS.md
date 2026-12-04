@@ -2981,7 +2981,11 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   - **Only a live agent tab whose conversation is EXACTLY `source.session`**, the one that wrote the
     card. A shell has no agent and never matches; two tabs on one conversation match nothing, since
     typing into either would be a guess. No tab: nothing more, and the file answer still stands.
-  - **One line names the card, then the answer as typed**: `Answer on the card "<title>": <text>`.
+  - **The answer as typed comes first, then one line names the card**:
+    `<text>`, a blank line, `(My answer on the card "<title>". Reply in the language I use with
+    you.)`. ⚠️ The order is the fix for a real failure: until 15.3.2 the turn opened on
+    `Answer on the card "<title>": `, and a French answer was replied to in English (2026-12-04),
+    the agent mirroring the start of the turn against its own instructions to answer in French.
     The title is folded to one line; every control character but line breaks and tabs is dropped
     from both, ESC first, so nothing in a card can close the paste early and type the rest as keys.
   - **A bracketed paste, then a carriage return, in one write.** Measured on Claude Code 2.1.334

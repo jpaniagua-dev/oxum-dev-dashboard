@@ -49,10 +49,19 @@ function printable(text: string): string {
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
 }
 
-/** The one line that tells the agent where the words come from, then the words as typed. */
+/**
+ * The words as typed, then one line saying where they come from.
+ *
+ * The answer comes FIRST and the line asks for a reply in the owner's language. Opened by the
+ * English line, a French answer was replied to in English (2026-12-04): an agent mirrors the start
+ * of the turn it reads, even against instructions that set its language.
+ */
 export function answerMessage(title: string, answer: string): string {
   const oneLine = printable(title).replace(/\s+/g, ' ').trim();
-  return `Answer on the card "${oneLine}": ${printable(answer).trim()}`;
+  return (
+    `${printable(answer).trim()}\n\n` +
+    `(My answer on the card "${oneLine}". Reply in the language I use with you.)`
+  );
 }
 
 /**

@@ -23,9 +23,9 @@ without answering, and the agent waiting on it stops. **Open its tab** shows the
 card; a card says so when no tab of this window holds its agent, since an answer to it is read only
 once that agent is resumed.
 
-An answer given here is also typed into that agent's own tab and sent, as
-`Answer on the card "<title>": <your answer>`, so the agent reads it as your reply and not as a
-file its tool returned. Anything left unsent in that tab's prompt goes with it. Nothing is typed
+An answer given here is also typed into that agent's own tab and sent: your answer as you wrote
+it, then the line `(My answer on the card "<title>". Reply in the language I use with you.)`. The
+agent reads it as your reply and not as a file its tool returned, and answers in your language. Anything left unsent in that tab's prompt goes with it. Nothing is typed
 when no tab holds the agent, and never into a shell.
 
 A card closes on its own when its ticket is done in Jira. Answered and closed cards are kept a week
