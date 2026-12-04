@@ -358,6 +358,24 @@ export function linkLabel(url: string): string {
   return url.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
 }
 
+/**
+ * The two ways to close a card without answering it, and what each tells the agent waiting on it.
+ *
+ * `stop` is the refusal: the agent is meant to stop. `hide` only takes the card out of the list,
+ * because its owner answered in the agent's own terminal: the agent is meant to carry on with that
+ * answer. Until 15.4.0 there was only the first, so hiding a card answered in the terminal stopped
+ * an agent that had just been told what to do.
+ */
+export type DismissMode = 'stop' | 'hide';
+
+/**
+ * The `closedReason` of a hidden card, exactly: the one part of the protocol a writer has to match
+ * to tell "carry on" from "stop". Any other reason reads as a card closed without an answer.
+ */
+export const ANSWERED_ELSEWHERE_REASON = 'Answered elsewhere';
+
+export const DISMISSED_REASON = 'Dismissed in the dashboard';
+
 /** The heading each kind is grouped under, in the order the tab draws them. */
 export const DECISION_GROUPS: readonly { readonly kind: DecisionKind; readonly heading: string }[] = [
   { kind: 'validate', heading: 'To validate' },

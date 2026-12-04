@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  ANSWERED_ELSEWHERE_REASON,
   answerCard,
   awaitsAnswer,
+  DISMISSED_REASON,
   cardsForDoneTickets,
   closeCard,
   countAwaiting,
@@ -297,6 +299,20 @@ describe('DecisionService', () => {
     expect(answeredHere.map((entry) => [entry.id, entry.answer])).toEqual([
       [id, { text: 'Both', at: '2026-01-01T10:00:00.000Z', via: 'dashboard' }],
     ]);
+  });
+
+  it('tells a stop from a hide by the reason it writes, and types neither into the agent', async () => {
+    const answeredHere: DecisionCard[] = [];
+    const typing = new DecisionService(folder, () => undefined, (written) => answeredHere.push(written));
+    await put({ id: 'card-open-0001' });
+    await put({ id: 'card-open-0002' });
+    expect((await typing.dismiss('card-open-0001', new Date(), 'stop')).message).toMatch(/^Dismissed/);
+    expect((await typing.dismiss('card-open-0002', new Date(), 'hide')).message).toMatch(/^Hidden/);
+    const reasonOf = async (id: string): Promise<unknown> =>
+      (JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8')) as Record<string, unknown>)['closedReason'];
+    expect(await reasonOf('card-open-0001')).toBe(DISMISSED_REASON);
+    expect(await reasonOf('card-open-0002')).toBe(ANSWERED_ELSEWHERE_REASON);
+    expect(answeredHere).toEqual([]);
   });
 
   it('refuses to answer a card the agent closed meanwhile, and leaves it as the agent wrote it', async () => {

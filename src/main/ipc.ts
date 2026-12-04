@@ -2219,12 +2219,19 @@ export function registerIpcHandlers(deps: IpcDependencies): void {
       return deps.decisions().answer(id, text, new Date());
     },
   );
-  ipcMain.handle(IpcChannel.DecisionDismiss, async (_event, id: unknown): Promise<DecisionResult> => {
-    if (typeof id !== 'string') {
-      return { ok: false, message: 'That card id could not be read' };
-    }
-    return deps.decisions().dismiss(id, new Date());
-  });
+  ipcMain.handle(
+    IpcChannel.DecisionDismiss,
+    async (_event, id: unknown, how: unknown): Promise<DecisionResult> => {
+      if (typeof id !== 'string') {
+        return { ok: false, message: 'That card id could not be read' };
+      }
+      // Refused rather than defaulted: one value stops an agent, the other lets it carry on.
+      if (how !== 'stop' && how !== 'hide') {
+        return { ok: false, message: 'Neither dismiss nor hide was asked for' };
+      }
+      return deps.decisions().dismiss(id, new Date(), how);
+    },
+  );
 
   ipcMain.handle(IpcChannel.VaultRead, async (): Promise<VaultState> => {
     // Swept before it answers, so a file whose time ran out while the app was closed is never

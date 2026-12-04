@@ -2970,8 +2970,19 @@ when he chooses rather than when an agent decides, with a count on the tab and *
     column below that width.
   - **Two zones.** What the agent says (title, links, body, `Then:`), then what it asks of you on an
     inset ground across the card's foot (`decision__ask`): the question, the options, the field on the
-    card's whole width, then `Dismiss` (quiet) and `Answer` (primary, last). An `info` card has only
-    its `Seen` there, and sits on the page ground rather than a raised one: nothing to answer.
+    card's whole width, then `Dismiss` alone on the left, `Answered in terminal` and `Answer` on the
+    right (primary, last). An `info` card has only its `Seen` there, and sits on the page ground
+    rather than a raised one: nothing to answer.
+- ⚠️ **Two ways to close a card without answering, and the agent must tell them apart** (15.4.0,
+  on request, 2026-12-04). Its owner often answers in the agent's terminal and then only wants the
+  card gone; `Dismiss` was the only gesture, and the agent read it as a refusal and stopped right
+  after being told what to do. Now `dismiss(id, now, how)` takes a `DismissMode`:
+  - `stop` (`Dismiss`, and `Seen` on an info card) closes with `DISMISSED_REASON`;
+  - `hide` (`Answered in terminal`) closes with `ANSWERED_ELSEWHERE_REASON`, exactly
+    `Answered elsewhere`. That text IS the protocol: a writer matches it to carry on instead of
+    stopping (the author's writer exits with a code of its own for it). Change it on both sides or
+    not at all. The IPC handler refuses any other `how` rather than defaulting, since one value
+    stops an agent and the other does not. Nothing is typed into the agent's tab for either.
   - **No coloured leading edge per kind.** The grammar keeps that edge for "selected", the red one on
     questions read as an error, and the group heading already says the kind.
   - **The ticket key is shown once.** Agents start their titles with it and set `ticket` too, so

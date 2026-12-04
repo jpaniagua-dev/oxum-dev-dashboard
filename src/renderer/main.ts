@@ -3461,7 +3461,7 @@ class App {
 
     this.decisionsPanel = new DecisionsPanel(requireElement('strip-panel-decisions'), {
       onAnswer: (id, text) => window.api.answerDecision(id, text),
-      onDismiss: (id) => window.api.dismissDecision(id),
+      onDismiss: (id, how) => window.api.dismissDecision(id, how),
       onOpenTab: (terminalId) => void this.focusTerminal(terminalId),
       onOpenUrl: (url) => void window.api.openExternal(url),
     });

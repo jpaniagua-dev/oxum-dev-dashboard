@@ -11,7 +11,7 @@ import type {
 } from './explorer.js';
 import type { LocalTicketDraft, LocalTicketResult, LocalTicketsState } from './local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from './vault.js';
-import type { DecisionResult, DecisionsState } from './decisions.js';
+import type { DecisionResult, DecisionsState, DismissMode } from './decisions.js';
 import type { TicketTagsState } from './ticket-tags.js';
 import type { AgentWaiting } from './agent-state.js';
 import type { TodayChannels, TodayDigestState } from './today.js';
@@ -2396,7 +2396,7 @@ export const IpcChannel = {
   DecisionsRead: 'decisions:read',
   /** invoke: (id, text) => DecisionResult, writes the answer into the card the agent is watching */
   DecisionAnswer: 'decisions:answer',
-  /** invoke: (id) => DecisionResult, closes a card without an answer */
+  /** invoke: (id, how) => DecisionResult, closes a card without an answer: `stop` or `hide` */
   DecisionDismiss: 'decisions:dismiss',
   /** on: (state: DecisionsState) => void, pushed whenever the folder's open cards change */
   DecisionsChanged: 'decisions:changed',
@@ -2888,8 +2888,11 @@ export interface RendererApi {
   readDecisions(): Promise<DecisionsState>;
   /** Answers one card; the agent watching it wakes up with the text. */
   answerDecision(id: string, text: string): Promise<DecisionResult>;
-  /** Closes one card without an answer; an agent waiting on it stops. */
-  dismissDecision(id: string): Promise<DecisionResult>;
+  /**
+   * Closes one card without an answer. `stop`: the agent waiting on it stops. `hide`: its owner
+   * answered in the agent's terminal, and the agent carries on.
+   */
+  dismissDecision(id: string, how: DismissMode): Promise<DecisionResult>;
   onDecisionsChanged(listener: (state: DecisionsState) => void): () => void;
   /** The verdict agents wrote on each ticket, read from their folder. */
   readTicketTags(): Promise<TicketTagsState>;

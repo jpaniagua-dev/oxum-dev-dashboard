@@ -18,8 +18,10 @@ Cards are grouped by what they ask, the one that has waited longest first:
 - **For information**: something that changes what you do, with nothing to answer, such as a ticket
   that turned out to be blocked. **Seen** removes it. These are not counted.
 
-**Answer** (or `Ctrl+Enter` in the field) sends the text to the agent. **Dismiss** closes the card
-without answering, and the agent waiting on it stops. **Open its tab** shows the agent that left the
+**Answer** (or `Ctrl+Enter` in the field) sends the text to the agent. **Answered in terminal**
+removes a card you already answered in the agent's own terminal: the card is closed with the reason
+`Answered elsewhere`, and the agent carries on with what you told it there. **Dismiss** closes the
+card without answering, and the agent waiting on it stops. **Open its tab** shows the agent that left the
 card; a card says so when no tab of this window holds its agent, since an answer to it is read only
 once that agent is resumed.
 

@@ -2,16 +2,19 @@ import { watch, type FSWatcher } from 'node:fs';
 import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  ANSWERED_ELSEWHERE_REASON,
   answerCard,
   cardsForDoneTickets,
   closeCard,
   DECISION_ID_PATTERN,
+  DISMISSED_REASON,
   orderCards,
   parseDecisionCard,
   serializeCard,
   type DecisionCard,
   type DecisionResult,
   type DecisionsState,
+  type DismissMode,
 } from '@shared/decisions.js';
 import { atomicWriteFile } from '../store/atomic-write.js';
 
@@ -187,11 +190,13 @@ export class DecisionService {
     return this.rewrite(id, (card) => closeCard(card, reason, now.toISOString()), 'Closed');
   }
 
-  async dismiss(id: string, now: Date): Promise<DecisionResult> {
+  /** Closes one open card without an answer: `stop` tells its agent to stop, `hide` to carry on. */
+  async dismiss(id: string, now: Date, how: DismissMode = 'stop'): Promise<DecisionResult> {
+    const reason = how === 'hide' ? ANSWERED_ELSEWHERE_REASON : DISMISSED_REASON;
     return this.rewrite(
       id,
-      (card) => closeCard(card, 'Dismissed in the dashboard', now.toISOString()),
-      'Dismissed',
+      (card) => closeCard(card, reason, now.toISOString()),
+      how === 'hide' ? 'Hidden' : 'Dismissed',
     );
   }
 

@@ -15,7 +15,7 @@ import type {
   LocalTicketsState,
 } from '@shared/local-tickets.js';
 import type { VaultFileCard, VaultSecretInput, VaultState } from '@shared/vault.js';
-import type { DecisionResult, DecisionsState } from '@shared/decisions.js';
+import type { DecisionResult, DecisionsState, DismissMode } from '@shared/decisions.js';
 import type { TicketTagsState } from '@shared/ticket-tags.js';
 import type { TodayDigestState } from '@shared/today.js';
 import type { TipeeState } from '@shared/tipee.js';
@@ -489,8 +489,8 @@ const api: RendererApi = {
   readDecisions: (): Promise<DecisionsState> => ipcRenderer.invoke(IpcChannel.DecisionsRead),
   answerDecision: (id: string, text: string): Promise<DecisionResult> =>
     ipcRenderer.invoke(IpcChannel.DecisionAnswer, id, text),
-  dismissDecision: (id: string): Promise<DecisionResult> =>
-    ipcRenderer.invoke(IpcChannel.DecisionDismiss, id),
+  dismissDecision: (id: string, how: DismissMode): Promise<DecisionResult> =>
+    ipcRenderer.invoke(IpcChannel.DecisionDismiss, id, how),
   onDecisionsChanged: (listener: (state: DecisionsState) => void): (() => void) => {
     const handler = (_event: unknown, state: DecisionsState): void => { listener(state); };
     ipcRenderer.on(IpcChannel.DecisionsChanged, handler);

@@ -8,14 +8,18 @@ import {
   type DecisionCard,
   type DecisionResult,
   type DecisionsState,
+  type DismissMode,
 } from '@shared/decisions.js';
 import { clearChildren, createElement } from './dom.js';
 
 export interface DecisionsActions {
   /** Writes the answer into the card; the agent watching it wakes up with the text. */
   readonly onAnswer: (id: string, text: string) => Promise<DecisionResult>;
-  /** Closes the card without an answer; an agent waiting on it stops. */
-  readonly onDismiss: (id: string) => Promise<DecisionResult>;
+  /**
+   * Closes the card without an answer. `stop`: the agent waiting on it stops. `hide`: you answered
+   * in its terminal, and it carries on.
+   */
+  readonly onDismiss: (id: string, how: DismissMode) => Promise<DecisionResult>;
   /** Shows the tab holding the session that wrote the card. */
   readonly onOpenTab: (terminalId: string) => void;
   /** Opens a card's link, through the main process and its http(s) check. */
@@ -147,7 +151,7 @@ export class DecisionsPanel {
     const busy = this.busy.has(card.id);
     if (card.kind === 'info') {
       const row = createElement('div', { className: 'decision__actions' });
-      row.append(this.button('Seen', 'Removes the card from the list', busy, () => this.dismiss(card)));
+      row.append(this.button('Seen', 'Removes the card from the list', busy, () => this.dismiss(card, 'stop')));
       zone.append(row);
     } else {
       if (card.question !== null) {
@@ -245,11 +249,19 @@ export class DecisionsPanel {
         }
       }, 0);
     });
+    // The refusal stands apart on the left; the two ways of having answered sit together on the right.
     const dismiss = this.button('Dismiss', 'Closes the card without answering: the agent stops', busy, () =>
-      this.dismiss(card),
+      this.dismiss(card, 'stop'),
     );
-    dismiss.classList.add('button--quiet');
-    row.append(dismiss, send);
+    dismiss.classList.add('button--quiet', 'decision__dismiss');
+    const hide = this.button(
+      'Answered in terminal',
+      'Removes the card: you answered in the agent’s terminal, and it carries on with that answer',
+      busy,
+      () => this.dismiss(card, 'hide'),
+    );
+    hide.classList.add('button--quiet');
+    row.append(dismiss, hide, send);
     return [field, row];
   }
 
@@ -279,8 +291,8 @@ export class DecisionsPanel {
     await this.write(card, () => this.actions.onAnswer(card.id, text));
   }
 
-  private dismiss(card: DecisionCard): void {
-    void this.write(card, () => this.actions.onDismiss(card.id));
+  private dismiss(card: DecisionCard, how: DismissMode): void {
+    void this.write(card, () => this.actions.onDismiss(card.id, how));
   }
 
   /**

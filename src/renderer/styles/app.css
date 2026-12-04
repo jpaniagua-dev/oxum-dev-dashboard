@@ -7408,8 +7408,14 @@ textarea.tickets__input {
 
 .decision__answer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* The refusal, kept apart from the two ways of having answered. */
+.decision__dismiss {
+  margin-right: auto;
 }
 
 .decision__field {
