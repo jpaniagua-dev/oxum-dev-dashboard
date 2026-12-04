@@ -3,6 +3,8 @@ import {
   DECISION_GROUPS,
   describeWaited,
   isPullReviewCard,
+  linkLabel,
+  titleWithoutTicket,
   type DecisionCard,
   type DecisionResult,
   type DecisionsState,
@@ -90,12 +92,14 @@ export class DecisionsPanel {
         continue;
       }
       const section = createElement('section', { className: 'decisions__group' });
+      const grid = createElement('div', { className: 'decisions__cards' });
+      grid.append(...cards.map((card) => this.card(card, view)));
       section.append(
         createElement('h3', {
           className: 'decisions__heading',
           text: `${group.heading} · ${String(cards.length)}`,
         }),
-        ...cards.map((card) => this.card(card, view)),
+        grid,
       );
       this.host.append(section);
     }
@@ -109,6 +113,13 @@ export class DecisionsPanel {
     }
   }
 
+  /**
+   * One card, in two zones: what the agent says, then what it asks of you.
+   *
+   * The question used to sit between the body and the links, two lines above the field that answers
+   * it; it now opens the zone that holds the options and the field, so the ask and the means to
+   * answer it read as one thing. An `info` card has no ask, only its `Seen` in that zone.
+   */
   private card(card: DecisionCard, view: DecisionsView): HTMLElement {
     const article = createElement('article', { className: `decision decision--${card.kind}` });
     const head = createElement('header', { className: 'decision__head' });
@@ -116,28 +127,32 @@ export class DecisionsPanel {
       head.append(createElement('span', { className: 'decision__ticket', text: card.ticket }));
     }
     head.append(
-      createElement('span', { className: 'decision__title', text: card.title }),
+      createElement('span', { className: 'decision__title', text: titleWithoutTicket(card.title, card.ticket) }),
       createElement('span', { className: 'decision__age', text: describeWaited(card.createdAt, view.now) }),
     );
-    article.append(head);
+    article.append(head, this.links(card, view));
 
     if (card.body.length > 0) {
       article.append(createElement('p', { className: 'decision__body', text: card.body }));
     }
-    if (card.question !== null) {
-      article.append(createElement('p', { className: 'decision__question', text: card.question }));
-    }
     if (card.next !== null) {
       article.append(createElement('p', { className: 'decision__next', text: `Then: ${card.next}` }));
     }
-    article.append(this.links(card, view));
+    article.append(this.ask(card));
+    return article;
+  }
 
+  private ask(card: DecisionCard): HTMLElement {
+    const zone = createElement('div', { className: 'decision__ask' });
     const busy = this.busy.has(card.id);
     if (card.kind === 'info') {
       const row = createElement('div', { className: 'decision__actions' });
       row.append(this.button('Seen', 'Removes the card from the list', busy, () => this.dismiss(card)));
-      article.append(row);
+      zone.append(row);
     } else {
+      if (card.question !== null) {
+        zone.append(createElement('p', { className: 'decision__question', text: card.question }));
+      }
       if (card.options.length > 0) {
         const options = createElement('div', { className: 'decision__options' });
         for (const option of card.options) {
@@ -145,26 +160,25 @@ export class DecisionsPanel {
             this.button(option, 'Answers with these words', busy, () => void this.answer(card, option), true),
           );
         }
-        article.append(options);
+        zone.append(options);
       }
       // The review acts on its closed answers only, so a free one would be read by nobody.
       if (!isPullReviewCard(card)) {
-        article.append(this.answerRow(card, busy));
+        zone.append(...this.answerRow(card, busy));
       }
     }
-
     const message = this.messages.get(card.id);
     if (message !== undefined) {
-      article.append(createElement('p', { className: 'decision__message', text: message }));
+      zone.append(createElement('p', { className: 'decision__message', text: message }));
     }
-    return article;
+    return zone;
   }
 
   private links(card: DecisionCard, view: DecisionsView): HTMLElement {
     const row = createElement('div', { className: 'decision__links' });
     if (card.url !== null && /^https?:\/\//i.test(card.url)) {
       const url = card.url;
-      const link = createElement('button', { className: 'decision__link', text: url, title: `Open ${url}` });
+      const link = createElement('button', { className: 'decision__link', text: linkLabel(url), title: `Open ${url}` });
       link.type = 'button';
       link.addEventListener('click', () => this.actions.onOpenUrl(url));
       row.append(link);
@@ -197,7 +211,8 @@ export class DecisionsPanel {
     return row;
   }
 
-  private answerRow(card: DecisionCard, busy: boolean): HTMLElement {
+  /** The field on the card's whole width, then Dismiss and Answer under it, Answer last. */
+  private answerRow(card: DecisionCard, busy: boolean): HTMLElement[] {
     const row = createElement('div', { className: 'decision__answer' });
     const field = createElement('textarea', { className: 'decision__field' });
     field.rows = 2;
@@ -230,12 +245,12 @@ export class DecisionsPanel {
         }
       }, 0);
     });
-    row.append(
-      field,
-      send,
-      this.button('Dismiss', 'Closes the card without answering: the agent stops', busy, () => this.dismiss(card)),
+    const dismiss = this.button('Dismiss', 'Closes the card without answering: the agent stops', busy, () =>
+      this.dismiss(card),
     );
-    return row;
+    dismiss.classList.add('button--quiet');
+    row.append(dismiss, send);
+    return [field, row];
   }
 
   private button(

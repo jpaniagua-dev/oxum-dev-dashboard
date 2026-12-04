@@ -7247,23 +7247,36 @@ textarea.tickets__input {
   text-transform: uppercase;
 }
 
+/*
+ * The cards of a group side by side, as many as fit. One full-width column ran a body line and an
+ * answer field across the whole window, and showed two cards in a strip that holds six.
+ */
+.decisions__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+/*
+ * No coloured leading edge: the visual grammar keeps that edge for "selected", and the group heading
+ * already says what kind of card this is. Every card has the same frame; an info card, with nothing
+ * to answer, sits on the page ground instead of a raised one.
+ */
 .decision {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px 0;
+  overflow: hidden;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--border-strong);
   border-radius: var(--radius);
   background: var(--surface-raised);
 }
 
-.decision--validate {
-  border-left-color: var(--success);
-}
-
-.decision--question {
-  border-left-color: var(--primary);
+.decision--info {
+  background: transparent;
 }
 
 .decision__head {
@@ -7283,7 +7296,9 @@ textarea.tickets__input {
 .decision__title {
   flex: 1;
   min-width: 0;
+  font-size: var(--font-md);
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -7292,47 +7307,38 @@ textarea.tickets__input {
   flex: none;
   color: var(--text-faint);
   font-size: var(--font-sm);
-}
-
-.decision__body {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--font-sm);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.decision__question {
-  margin: 0;
-  color: var(--text);
-  font-weight: 600;
-  white-space: pre-wrap;
-}
-
-.decision__next {
-  margin: 0;
-  color: var(--text-faint);
-  font-size: var(--font-sm);
+  white-space: nowrap;
 }
 
 .decision__links {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 2px 12px;
+  min-width: 0;
+  margin-top: -4px;
 }
 
 .decision__link {
+  max-width: 100%;
   padding: 0;
+  overflow: hidden;
   border: none;
   background: none;
   color: var(--primary);
   font: inherit;
   font-size: var(--font-sm);
-  text-decoration: underline;
-  cursor: pointer;
-  overflow-wrap: anywhere;
   text-align: left;
+  text-overflow: ellipsis;
+  text-decoration: underline;
+  text-decoration-color: var(--primary-border);
+  text-underline-offset: 2px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.decision__link:hover {
+  text-decoration-color: currentColor;
 }
 
 .decision__orphan {
@@ -7340,11 +7346,58 @@ textarea.tickets__input {
   font-size: var(--font-sm);
 }
 
+.decision__body {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision__next {
+  margin: 0;
+  color: var(--text-faint);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+/*
+ * What the card asks of you, and the means to answer it, in one zone across the card's foot. The
+ * inset ground marks the change from reading to answering.
+ */
+.decision__ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 2px -12px 0;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-inset);
+}
+
+.decision--info .decision__ask {
+  background: transparent;
+}
+
+.decision__question {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .decision__options,
 .decision__actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.decision__actions {
+  justify-content: flex-end;
 }
 
 .decision__options .button + .button,
@@ -7355,21 +7408,27 @@ textarea.tickets__input {
 
 .decision__answer {
   display: flex;
-  align-items: flex-end;
+  justify-content: flex-end;
   gap: 6px;
 }
 
 .decision__field {
-  flex: 1;
+  width: 100%;
   min-width: 0;
+  box-sizing: border-box;
   resize: vertical;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   font: inherit;
   font-size: var(--font-sm);
+  line-height: 1.4;
+}
+
+.decision__field::placeholder {
+  color: var(--text-faint);
 }
 
 .decision__field:focus-visible {

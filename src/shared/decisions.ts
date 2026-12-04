@@ -333,6 +333,31 @@ export function describeWaited(createdAt: string, now: Date): string {
   return days === 1 ? 'yesterday' : `${String(days)} days ago`;
 }
 
+/**
+ * A card's title without the ticket key it starts with, when the card already shows that key.
+ *
+ * Agents write `PROJ-123: ready to check` and name the ticket in `ticket` too, so the key was read
+ * twice side by side. Only a leading key is taken, with the separator after it; a title that would
+ * be left empty keeps its key.
+ */
+export function titleWithoutTicket(title: string, ticket: string | null): string {
+  if (ticket === null || ticket.length === 0) {
+    return title;
+  }
+  const escaped = ticket.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rest = title.replace(new RegExp(`^\\s*${escaped}(?![\\w-])\\s*[:·-]?\\s*`, 'i'), '');
+  return rest.trim().length === 0 ? title : rest;
+}
+
+/**
+ * A link's label: the address without its scheme and trailing slash, the whole URL being its title.
+ *
+ * `https://` is the same on every card and pushed the part that differs out of a narrow card.
+ */
+export function linkLabel(url: string): string {
+  return url.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+}
+
 /** The heading each kind is grouped under, in the order the tab draws them. */
 export const DECISION_GROUPS: readonly { readonly kind: DecisionKind; readonly heading: string }[] = [
   { kind: 'validate', heading: 'To validate' },

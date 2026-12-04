@@ -9,9 +9,11 @@ import {
   closeCard,
   countAwaiting,
   describeWaited,
+  linkLabel,
   orderCards,
   parseDecisionCard,
   titleWithCount,
+  titleWithoutTicket,
   type DecisionCard,
 } from '../src/shared/decisions.js';
 import { DecisionService } from '../src/main/decisions/decision-service.js';
@@ -163,6 +165,28 @@ describe('ordering and ages', () => {
     expect(describeWaited('2026-01-02T09:00:00Z', now)).toBe('yesterday');
     expect(describeWaited('2025-12-30T12:00:00Z', now)).toBe('4 days ago');
     expect(describeWaited('not a date', now)).toBe('');
+  });
+});
+
+describe('what a card shows', () => {
+  it('drops the ticket key a title starts with, since the card shows it beside', () => {
+    expect(titleWithoutTicket('PROJ-123: ready to check', 'PROJ-123')).toBe('ready to check');
+    expect(titleWithoutTicket('PROJ-123 : ready to check', 'PROJ-123')).toBe('ready to check');
+    expect(titleWithoutTicket('proj-123 · ready', 'PROJ-123')).toBe('ready');
+    expect(titleWithoutTicket('PROJ-123 ready to check', 'PROJ-123')).toBe('ready to check');
+  });
+
+  it('keeps a title that only mentions the key, or that would be left empty', () => {
+    expect(titleWithoutTicket('Blocked by PROJ-123', 'PROJ-123')).toBe('Blocked by PROJ-123');
+    expect(titleWithoutTicket('PROJ-1234: another ticket', 'PROJ-123')).toBe('PROJ-1234: another ticket');
+    expect(titleWithoutTicket('PROJ-123', 'PROJ-123')).toBe('PROJ-123');
+    expect(titleWithoutTicket('PROJ-123: ready', null)).toBe('PROJ-123: ready');
+  });
+
+  it('labels a link without its scheme', () => {
+    expect(linkLabel('https://github.com/example-org/web-app/pull/88')).toBe('github.com/example-org/web-app/pull/88');
+    expect(linkLabel('http://localhost:1823/')).toBe('localhost:1823');
+    expect(linkLabel('https://www.example.com/a')).toBe('example.com/a');
   });
 });
 

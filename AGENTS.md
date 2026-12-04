@@ -2962,6 +2962,22 @@ when he chooses rather than when an agent decides, with a count on the tab and *
   focused field holds the repaint, the drafts are kept per card across rebuilds, and the held
   repaint runs on blur. The option and Answer buttons swallow their `mousedown`, or the blur it
   causes would release a repaint that destroys the button before its click lands.
+- **How a card is laid out** (design pass of 15.4.0, on request, 2026-12-04). It was one full-width
+  column: a body line and an answer field ran across the whole window, the strip showed two cards,
+  and the question sat two lines above the field that answers it. The rules now:
+  - **A group's cards sit side by side**, as many as fit (`.decisions__cards`, `auto-fill` tracks of
+    460px at least), so a card's lines stay readable and a wide strip shows a row of them. One
+    column below that width.
+  - **Two zones.** What the agent says (title, links, body, `Then:`), then what it asks of you on an
+    inset ground across the card's foot (`decision__ask`): the question, the options, the field on the
+    card's whole width, then `Dismiss` (quiet) and `Answer` (primary, last). An `info` card has only
+    its `Seen` there, and sits on the page ground rather than a raised one: nothing to answer.
+  - **No coloured leading edge per kind.** The grammar keeps that edge for "selected", the red one on
+    questions read as an error, and the group heading already says the kind.
+  - **The ticket key is shown once.** Agents start their titles with it and set `ticket` too, so
+    `titleWithoutTicket` drops a leading key (and its separator) when the card shows the key beside
+    it; a title that would be left empty keeps it. A link shows without its scheme (`linkLabel`), the
+    full URL in its title, on one line with an ellipsis.
 - **One click on an option answers.** The options are the closed answers the agent proposed, and a
   confirmation on each would be a dialog answered twenty times a day. A wrong answer is corrected
   the same way it would be in the terminal: by telling the agent.
