@@ -3,7 +3,7 @@ import type { AppSettings, PullRequest, RepoPulls } from '../src/shared/contract
 import { closeCard, type DecisionCard, type DecisionResult } from '../src/shared/decisions.js';
 import type { ReviewPayload } from '../src/main/review/review-body.js';
 import type { WriteOutcome } from '../src/main/github/gh-write.js';
-import type { PullDetail } from '../src/main/github/gh-review-read.js';
+import type { ExistingReview, PullDetail } from '../src/main/github/gh-review-read.js';
 import { DEFAULT_SETTINGS } from '../src/main/store/settings-store.js';
 import { PullReviewService } from '../src/main/review/review-service.js';
 
@@ -13,7 +13,9 @@ import { PullReviewService } from '../src/main/review/review-service.js';
  * Not a test file (Vitest only collects `*.test.ts`). A suite using it mocks `electron` so that
  * `app.getPath` answers `process.env.OXUM_TEST_USER_DATA`, a temporary folder it creates: the store
  * writes `pull-reviews.json` there and nowhere else. Nothing here can reach GitHub: the only write
- * port is `submitReview`, and it answers from the list of outcomes the suite hands in.
+ * port is `submitReview`, and it answers from the list of outcomes the suite hands in. A review it
+ * answers as posted is then listed by `readReviews`, as GitHub would list it, so a second write
+ * sees what the first one said.
  */
 
 export const WORKSPACE = 'C:/Users/dev/hubfolder';
@@ -109,6 +111,8 @@ export interface HarnessOptions {
   readonly login?: string;
   readonly pull?: Partial<PullRequest>;
   readonly detail?: Partial<PullDetail>;
+  /** Reviews already on the pull request before the run, such as a block written by hand. */
+  readonly reviews?: ExistingReview[];
 }
 
 export interface Harness {
@@ -117,11 +121,18 @@ export interface Harness {
   readonly cards: FakeCards;
   /** What `readDetail` answers from now on, to move the head or close the pull request. */
   readonly live: { detail: PullDetail };
+  /** What `readReviews` answers: the reviews handed in, then every one posted since. */
+  readonly reviews: ExistingReview[];
+  /** Every retraction asked of GitHub, with whether it dismissed the review's state. */
+  readonly retractions: { reviewId: number; dismiss: boolean }[];
 }
 
 export function harness(options: HarnessOptions): Harness {
   const payloads: ReviewPayload[] = [];
   const outcomes = [...(options.outcomes ?? [])];
+  const reviews: ExistingReview[] = [...(options.reviews ?? [])];
+  const retractions: { reviewId: number; dismiss: boolean }[] = [];
+  const login = options.login ?? 'octo-me';
   const cards = new FakeCards();
   const settings: AppSettings = {
     ...DEFAULT_SETTINGS,
@@ -158,17 +169,28 @@ export function harness(options: HarnessOptions): Harness {
       readDetail: async () => ({ value: { ...live.detail }, error: null }),
       readPatch: async () => ({ value: PATCH, error: null }),
       readBotFindings: async () => ({ value: [], error: null }),
-      readReviews: async () => ({ value: [], error: null }),
+      readReviews: async () => ({ value: [...reviews], error: null }),
       patchPaths: () => ['src/list.ts', 'src/other.ts', 'src/gone.ts'],
       runAgent: async () => ({ ok: true, answer: JSON.stringify(options.answer), error: null }),
-      viewerLogin: async () => options.login ?? 'octo-me',
+      viewerLogin: async () => login,
       writeBody: async () => join(folder, 'body.md'),
       writePayload: async (_slug, _number, _sha, payload) => {
         payloads.push(payload);
         return join(folder, `payload-${String(payloads.length)}.json`);
       },
-      retract: async () => ({ kind: 'failed', message: 'not in this test' }),
-      submitReview: async () => outcomes.shift() ?? { kind: 'failed', message: 'no more outcomes' },
+      retract: async (input) => {
+        retractions.push({ reviewId: input.reviewId, dismiss: input.dismiss });
+        return { kind: 'posted', reviewId: input.reviewId, url: '' };
+      },
+      submitReview: async () => {
+        const outcome = outcomes.shift() ?? { kind: 'failed', message: 'no more outcomes' };
+        const sent = payloads[payloads.length - 1];
+        if (outcome.kind === 'posted' && sent !== undefined) {
+          const state = sent.event === 'REQUEST_CHANGES' ? 'CHANGES_REQUESTED' : sent.event === 'APPROVE' ? 'APPROVED' : 'COMMENTED';
+          reviews.push({ authorLogin: login, state, body: sent.body, submittedAt: '2026-12-02T10:00:00Z' });
+        }
+        return outcome;
+      },
       cards: {
         open: () => cards.open(),
         create: async (card) => cards.create(card),
@@ -177,5 +199,5 @@ export function harness(options: HarnessOptions): Harness {
     },
     () => undefined,
   );
-  return { service, payloads, cards, live };
+  return { service, payloads, cards, live, reviews, retractions };
 }

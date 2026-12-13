@@ -234,28 +234,34 @@ describe('decideAction', () => {
     aborted: false,
   };
 
-  it('posts a blocking verdict, which is what the run exists for', () => {
-    expect(decideAction('request-changes', allowed)).toEqual({ kind: 'post', event: 'REQUEST_CHANGES' });
+  it('posts the remarks of a blocking verdict as a comment, never as a block', () => {
+    // Blocking a colleague's merge is asked on the card; the remarks go out whatever the answer.
+    expect(decideAction('request-changes', 2, allowed)).toEqual({ kind: 'post', event: 'COMMENT' });
   });
 
-  it('never approves by itself', () => {
-    expect(decideAction('approve', allowed).kind).toBe('none');
+  it('posts the remarks of a verdict that blocks nothing, without asking', () => {
+    expect(decideAction('comment', 1, allowed)).toEqual({ kind: 'post', event: 'COMMENT' });
+  });
+
+  it('posts the summary of a blocking verdict whose findings were all discarded', () => {
+    expect(decideAction('request-changes', 0, allowed)).toEqual({ kind: 'post', event: 'COMMENT' });
+  });
+
+  it('never approves by itself, and has nothing to post when there is nothing to remark', () => {
+    expect(decideAction('approve', 0, allowed).kind).toBe('none');
+    expect(decideAction('comment', 0, allowed).kind).toBe('none');
+    expect(decideAction('approve', 1, allowed)).toEqual({ kind: 'post', event: 'COMMENT' });
   });
 
   it('never posts a verdict that could not be read', () => {
-    // The direction that matters: falling back to the posting verdict would let a garbled answer
-    // block a colleague's merge.
-    expect(decideAction('unclear', allowed).kind).toBe('none');
-  });
-
-  it('never posts nits by itself', () => {
-    expect(decideAction('comment', allowed).kind).toBe('none');
+    // The direction that matters: a garbled answer must never reach a colleague's pull request.
+    expect(decideAction('unclear', 3, allowed).kind).toBe('none');
   });
 
   it('writes nothing on your own pull request, whatever the verdict', () => {
     // Makes GitHub's 422 unreachable rather than caught.
     const own = { ...allowed, postable: false };
-    expect(decideAction('request-changes', own).kind).toBe('none');
+    expect(decideAction('request-changes', 1, own).kind).toBe('none');
     expect(decideManual('APPROVE', { ...own, reviewIsCurrent: true }).kind).toBe('none');
     expect(decideManual('REQUEST_CHANGES', { ...own, reviewIsCurrent: true }).kind).toBe('none');
   });
@@ -277,38 +283,43 @@ describe('decideAction', () => {
   });
 
   it('writes nothing when gh is not signed in', () => {
-    expect(decideAction('request-changes', { ...allowed, viewerLogin: '' }).kind).toBe('none');
+    expect(decideAction('request-changes', 1, { ...allowed, viewerLogin: '' }).kind).toBe('none');
   });
 
   it('writes nothing while the master switch is off', () => {
-    expect(decideAction('request-changes', { ...allowed, writesEnabled: false }).kind).toBe('none');
+    expect(decideAction('comment', 1, { ...allowed, writesEnabled: false }).kind).toBe('none');
   });
 
   it('writes nothing on a dry run, and says so', () => {
-    const action = decideAction('request-changes', { ...allowed, dryRun: true });
+    const action = decideAction('request-changes', 1, { ...allowed, dryRun: true });
     expect(action.kind).toBe('none');
     expect(action.kind === 'none' && action.reason).toContain('Dry run');
   });
 
   it('writes nothing once the head has moved under the review', () => {
-    expect(decideAction('request-changes', { ...allowed, headMoved: true }).kind).toBe('none');
+    expect(decideAction('request-changes', 1, { ...allowed, headMoved: true }).kind).toBe('none');
   });
 
   it('writes nothing on a pull request that closed or went back to draft mid-run', () => {
-    expect(decideAction('request-changes', { ...allowed, state: 'MERGED' }).kind).toBe('none');
-    expect(decideAction('request-changes', { ...allowed, isDraft: true }).kind).toBe('none');
+    expect(decideAction('request-changes', 1, { ...allowed, state: 'MERGED' }).kind).toBe('none');
+    expect(decideAction('request-changes', 1, { ...allowed, isDraft: true }).kind).toBe('none');
   });
 
-  it('never stacks on a review you wrote by hand', () => {
-    expect(decideAction('request-changes', { ...allowed, humanBlockPresent: true }).kind).toBe('none');
+  it('still posts remarks under a block you wrote by hand, and never stacks a block on it', () => {
+    const blockedByHand = { ...allowed, humanBlockPresent: true };
+    expect(decideAction('request-changes', 1, blockedByHand)).toEqual({ kind: 'post', event: 'COMMENT' });
+    const block = decideManual('REQUEST_CHANGES', { ...blockedByHand, reviewIsCurrent: true });
+    expect(block.kind === 'none' && block.reason).toContain('by hand');
   });
 
-  it('does not post twice at the same head', () => {
-    expect(decideAction('request-changes', { ...allowed, alreadyPostedAtHead: true }).kind).toBe('none');
+  it('does not post twice at the same head, and says which write was already made', () => {
+    expect(decideAction('request-changes', 1, { ...allowed, alreadyPostedAtHead: true }).kind).toBe('none');
+    const block = decideManual('REQUEST_CHANGES', { ...allowed, alreadyPostedAtHead: true, reviewIsCurrent: true });
+    expect(block.kind === 'none' && block.reason).toContain('already requested at this commit');
   });
 
   it('stops posting the moment the run is stopped', () => {
-    expect(decideAction('request-changes', { ...allowed, aborted: true }).kind).toBe('none');
+    expect(decideAction('request-changes', 1, { ...allowed, aborted: true }).kind).toBe('none');
   });
 
   it('refuses a manual approve when the review on screen is about another commit', () => {

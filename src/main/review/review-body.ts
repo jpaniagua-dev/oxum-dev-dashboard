@@ -172,6 +172,31 @@ export function buildReviewBody(input: ReviewBodyInput): string {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * The body of a request for changes, or of an approval, given once the remarks are already out.
+ *
+ * A run posts its remarks as a comment review, and blocking or approving comes after, on its
+ * owner's answer. Repeating the remarks would put every point in the timeline twice, so a block
+ * names the blocking ones by id, which is what the author answers before the merge, and an approval
+ * says nothing, as one given on GitHub would. A block keeps the marker, so a later run reads this
+ * head as blocked by us and not by hand.
+ */
+export function buildFollowUpBody(input: {
+  readonly event: ReviewEvent;
+  readonly findings: readonly PullFinding[];
+  readonly headSha: string;
+}): string {
+  if (input.event !== 'REQUEST_CHANGES') {
+    return '';
+  }
+  const ids = input.findings.filter((finding) => finding.blocking).map((finding) => finding.id);
+  const line =
+    ids.length === 0
+      ? 'Requesting changes for the remarks posted above.'
+      : `Requesting changes for the blocking remarks posted above: ${ids.join(', ')}.`;
+  return `${line}\n\n${buildMarker(input.headSha)}\n`;
+}
+
 /** One bullet: the id, where it is, then what it says. */
 function describeFinding(finding: PullFinding, clean: (text: string) => string): string {
   const where = finding.path.length === 0 ? '' : ` \`${placeOf(finding)}\``;

@@ -15,6 +15,7 @@ import { reviewKey } from '@shared/pull-review.js';
 import { PR_FILE_SOFT_LIMIT } from '@shared/pull-review.js';
 import { readProgress } from '../agent/agent-progress.js';
 import {
+  buildFollowUpBody,
   buildInlineComments,
   buildReviewBody,
   buildReviewPayload,
@@ -30,6 +31,7 @@ import {
   openCardsOf,
   POST_REMARKS,
   pullOfCard,
+  REQUEST_CHANGES,
   reviewCard,
   skippedCard,
   type AnswerOutcome,
@@ -114,6 +116,8 @@ export interface ReviewPorts {
     slug: string;
     number: number;
     reviewId: number;
+    /** False for a comment review, which carries no state to dismiss. */
+    dismiss: boolean;
     reason: string;
     replacementPath: string | null;
   }) => Promise<WriteOutcome>;
@@ -304,7 +308,7 @@ export class PullReviewService {
        * as it landed would leave a cancelled run having already spoken on somebody's pull request.
        */
       if (!this.controller.signal.aborted) {
-        this.advance({ phase: 'posting', detail: 'Posting what is blocking' });
+        this.advance({ phase: 'posting', detail: 'Posting the remarks' });
         for (const entry of selected) {
           if (this.controller.signal.aborted) {
             break;
@@ -462,7 +466,9 @@ export class PullReviewService {
   }
 
   /**
-   * Submits the review of one pull request, if every gate lets it.
+   * Submits the review of one pull request, if every gate lets it: its remarks, as a comment review.
+   *
+   * Never a block and never an approval: both are its owner's answer on the card this run leaves.
    *
    * The sha is read **again** here, immediately before the write, and never taken from the review
    * that was just made: minutes passed while the model read the patch, and a push in that window
@@ -492,7 +498,7 @@ export class PullReviewService {
     };
 
     const draft = fresh.value?.isDraft ?? entry.pull.isDraft;
-    const action = decideAction(review.verdict, gate);
+    const action = decideAction(review.verdict, review.findings.length, gate);
     if (action.kind === 'none') {
       // Not an error and not silence either: the row says which gate refused, because each one has
       // a different fix and "not posted" on its own sends the reader to the code.
@@ -500,10 +506,10 @@ export class PullReviewService {
       return { post: { kind: 'refused', reason: action.reason }, draft };
     }
 
-    const { outcome, folded } = await this.submit(review, action.event, login);
+    const { outcome, folded } = await this.submit(review, action.event, login, false);
     switch (outcome.kind) {
       case 'posted':
-        return { post: { kind: 'posted', event: 'request-changes', url: outcome.url, folded }, draft };
+        return { post: { kind: 'posted', event: eventWord(action.event), url: outcome.url, folded }, draft };
       case 'failed':
         return { post: { kind: 'failed', message: outcome.message }, draft };
       case 'unknown':
@@ -514,8 +520,8 @@ export class PullReviewService {
   /**
    * One card per pull request this run reviewed, saying what happened or asking what to do.
    *
-   * After the posting phase, so a card about a blocking review says whether it was posted. Never
-   * throws: a folder that refuses a card must not take the run's record down with it.
+   * After the posting phase, so each card says whether its remarks were posted. Never throws: a
+   * folder that refuses a card must not take the run's record down with it.
    */
   private async fileReviewCards(
     reviewed: readonly PullTarget[],
@@ -596,11 +602,13 @@ export class PullReviewService {
   /**
    * Acts on the answer given to one of this review's cards, then says what came of it on a card.
    *
-   * Only the closed answers the card offered, given in the Decisions tab: "Post the remarks" posts
-   * a comment review, "Approve" approves, and anything else does nothing. Both re-check every
-   * precondition at this moment, as a click on the row would, and are pinned to the head the card
-   * was about: a head that moved since is a commit nobody reviewed, and nothing is posted about it.
-   * An approval given here is its owner's own gesture, made on the card instead of on the row.
+   * Only the closed answers the card offered, given in the Decisions tab: "Request changes" blocks
+   * the merge on top of the remarks the run posted, "Approve" approves, "Post the remarks" (a card
+   * written before the run posted them itself) posts them, and anything else does nothing. Each
+   * re-checks every precondition at this moment, as a click on the row would, and is pinned to the
+   * head the card was about: a head that moved since is a commit nobody reviewed, and nothing is
+   * posted about it. A block or an approval given here is its owner's own gesture, made on the card
+   * instead of on the row.
    */
   async answerCard(card: DecisionCard): Promise<void> {
     const pull = pullOfCard(card);
@@ -612,7 +620,14 @@ export class PullReviewService {
     if (!card.options.includes(text)) {
       return;
     }
-    const event: ReviewEvent | null = text === POST_REMARKS ? 'COMMENT' : text === APPROVE ? 'APPROVE' : null;
+    const event: ReviewEvent | null =
+      text === REQUEST_CHANGES
+        ? 'REQUEST_CHANGES'
+        : text === POST_REMARKS
+          ? 'COMMENT'
+          : text === APPROVE
+            ? 'APPROVE'
+            : null;
     if (event === null) {
       return;
     }
@@ -631,6 +646,10 @@ export class PullReviewService {
    * `pinned` is a card's: the comment it offered was about one commit, and is posted about that
    * commit or not at all. The row's comment and request-changes may land on a head that moved,
    * which changes nothing on the merge; an approval is pinned in every case, by `decideManual`.
+   *
+   * A block or an approval of a head whose remarks are already on the pull request follows them
+   * up rather than repeating them (`buildFollowUpBody`). Whether they are is read off GitHub, not
+   * off the store: the pull request is the only authority on what has been said.
    */
   private async manualPost(review: PullReview, event: ReviewEvent, pinned: boolean): Promise<AnswerOutcome> {
     const login = await this.ports.viewerLogin();
@@ -645,6 +664,7 @@ export class PullReviewService {
     const liveSha = fresh.value.headSha;
     const current = liveSha.length > 0 && liveSha === review.headSha;
 
+    const remarksOut = PullReviewService.alreadyPostedAtHead(reviews, login, review.headSha);
     const action = decideManual(event, {
       writesEnabled: this.settings().reviewWritesEnabled,
       viewerLogin: login,
@@ -654,8 +674,12 @@ export class PullReviewService {
       isDraft: fresh.value.isDraft,
       headMoved: pinned && !current,
       alreadyPostedAtHead:
-        event === 'APPROVE' ? false : PullReviewService.alreadyPostedAtHead(reviews, login, review.headSha),
-      humanBlockPresent: false,
+        event === 'APPROVE'
+          ? false
+          : event === 'REQUEST_CHANGES'
+            ? PullReviewService.alreadyBlockedAtHead(reviews, login, review.headSha)
+            : remarksOut,
+      humanBlockPresent: event === 'REQUEST_CHANGES' && PullReviewService.humanBlockPresent(reviews, login),
       aborted: false,
       reviewIsCurrent: current,
     });
@@ -665,15 +689,10 @@ export class PullReviewService {
         : { kind: 'refused', reason: action.reason };
     }
 
-    const { outcome, folded } = await this.submit(review, action.event, login);
+    const { outcome, folded } = await this.submit(review, action.event, login, remarksOut);
     switch (outcome.kind) {
       case 'posted':
-        return {
-          kind: 'posted',
-          event: action.event === 'APPROVE' ? 'approve' : action.event === 'COMMENT' ? 'comment' : 'request-changes',
-          url: outcome.url,
-          folded,
-        };
+        return { kind: 'posted', event: eventWord(action.event), url: outcome.url, folded };
       case 'failed':
         return { kind: 'failed', message: outcome.message };
       case 'unknown':
@@ -689,17 +708,34 @@ export class PullReviewService {
    * is a refusal that created nothing, so the second call cannot post twice, and the likeliest cause
    * is a line GitHub would not resolve, which the folded version no longer names. A refusal for any
    * other reason simply comes back the same way, one call later. A timeout is never retried.
+   *
+   * `remarksOut` says the remarks of this head are already on the pull request: a block or an
+   * approval then goes alone, with a short body and no line comment, instead of saying it all twice.
    */
   private async submit(
     review: PullReview,
     event: ReviewEvent,
     login: string,
+    remarksOut: boolean,
   ): Promise<{ outcome: WriteOutcome; folded: boolean }> {
-    let outcome = await this.post(review, event, review.findings);
+    let outcome: WriteOutcome;
     let folded = false;
-    if (outcome.kind === 'failed' && outcome.status === 422 && review.findings.some(isPlaced)) {
-      folded = true;
-      outcome = await this.post(review, event, foldIntoBody(review.findings));
+    if (remarksOut && event !== 'COMMENT') {
+      outcome = await this.send(
+        review,
+        buildReviewPayload({
+          headSha: review.headSha,
+          event,
+          body: buildFollowUpBody({ event, findings: review.findings, headSha: review.headSha }),
+          comments: [],
+        }),
+      );
+    } else {
+      outcome = await this.post(review, event, review.findings);
+      if (outcome.kind === 'failed' && outcome.status === 422 && review.findings.some(isPlaced)) {
+        folded = true;
+        outcome = await this.post(review, event, foldIntoBody(review.findings));
+      }
     }
 
     if (outcome.kind === 'posted') {
@@ -708,7 +744,7 @@ export class PullReviewService {
         posted: {
           at: now(),
           headSha: review.headSha,
-          event: event === 'REQUEST_CHANGES' ? 'request-changes' : event === 'APPROVE' ? 'approve' : 'comment',
+          event: eventWord(event),
           url: outcome.url,
           reviewId: outcome.reviewId,
         },
@@ -742,18 +778,25 @@ export class PullReviewService {
     findings: readonly PullFinding[],
   ): Promise<WriteOutcome> {
     const workspaceRoot = this.settings().workspaceRoot;
-    const payload = buildReviewPayload({
-      headSha: review.headSha,
-      event,
-      body: buildReviewBody({
-        summary: review.summary,
-        findings,
+    return this.send(
+      review,
+      buildReviewPayload({
         headSha: review.headSha,
-        workspaceRoot,
-        carriedOver: [],
+        event,
+        body: buildReviewBody({
+          summary: review.summary,
+          findings,
+          headSha: review.headSha,
+          workspaceRoot,
+          carriedOver: [],
+        }),
+        comments: buildInlineComments(findings, workspaceRoot),
       }),
-      comments: buildInlineComments(findings, workspaceRoot),
-    });
+    );
+  }
+
+  /** One request, written to a file and sent: the body never travels as an argument. */
+  private async send(review: PullReview, payload: ReviewPayload): Promise<WriteOutcome> {
     const payloadPath = await this.ports.writePayload(review.slug, review.number, review.headSha, payload);
     return this.ports.submitReview({ slug: review.slug, number: review.number, payloadPath });
   }
@@ -857,6 +900,22 @@ export class PullReviewService {
   }
 
   /**
+   * Whether a block of ours is already on the pull request for this exact sha.
+   *
+   * Separate from `alreadyPostedAtHead`, which the remarks a run posted already make true: those
+   * must not stop their owner from then blocking the same commit, and a second block must not land
+   * on top of the first.
+   */
+  static alreadyBlockedAtHead(reviews: readonly ExistingReview[], login: string, headSha: string): boolean {
+    return reviews.some(
+      (review) =>
+        review.authorLogin === login &&
+        review.state === 'CHANGES_REQUESTED' &&
+        readMarkerSha(review.body) === headSha.toLowerCase(),
+    );
+  }
+
+  /**
    * Whether the user has blocked this pull request by hand.
    *
    * A `CHANGES_REQUESTED` of theirs carrying **no** marker of ours. The agent never stacks a second,
@@ -895,6 +954,9 @@ export class PullReviewService {
       slug,
       number,
       reviewId: review.posted.reviewId,
+      // A comment review holds no state to dismiss, and GitHub refuses to dismiss one: replacing
+      // its body is the whole of what can be undone.
+      dismiss: review.posted.event !== 'comment',
       reason: 'Posted in error',
       replacementPath: path,
     });
@@ -960,6 +1022,11 @@ export class PullReviewService {
 
 function now(): string {
   return new Date().toISOString();
+}
+
+/** The stored and displayed word for a review event. */
+function eventWord(event: ReviewEvent): 'request-changes' | 'comment' | 'approve' {
+  return event === 'REQUEST_CHANGES' ? 'request-changes' : event === 'APPROVE' ? 'approve' : 'comment';
 }
 
 /** Keeps two cards minted in the same millisecond apart. Not a secret, only a tiebreaker. */

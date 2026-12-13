@@ -30,17 +30,34 @@ export interface GateInput {
   readonly isDraft: boolean;
   /** True when the head moved between the start of the review and now. */
   readonly headMoved: boolean;
-  /** True when a review carrying our marker for this exact head is already on the pull request. */
+  /**
+   * True when a review of ours for this exact head already does what this write would do.
+   *
+   * For a comment or an approval, any review carrying our marker for this head; for a request for
+   * changes, one of those that requested changes. The remarks a run posted must not stop their
+   * owner from then blocking the same commit, which is the one write a run leaves to him.
+   */
   readonly alreadyPostedAtHead: boolean;
   /**
    * True when the signed-in account has a `CHANGES_REQUESTED` review with no marker of ours.
    *
-   * Which means the user reviewed this pull request by hand. The agent never stacks on top of that:
-   * a second, machine-written block under a human one the author is already answering is noise at
-   * best and a contradiction at worst.
+   * Which means the user blocked this pull request by hand. A request for changes never stacks on
+   * top of that: a second, machine-written block under a human one the author is already answering
+   * is noise at best and a contradiction at worst. It refuses a block only; remarks still go out.
    */
   readonly humanBlockPresent: boolean;
   readonly aborted: boolean;
+}
+
+/**
+ * Whether a finished review has something to say on the pull request by itself.
+ *
+ * Remarks always do, whatever the verdict, and a blocking verdict does even when every finding was
+ * discarded, its summary being the reason it blocks. An approval with nothing to remark has nothing
+ * to say: approving is its owner's gesture. `unclear` never does.
+ */
+export function speaksByItself(verdict: PullVerdict, remarks: number): boolean {
+  return verdict !== 'unclear' && (remarks > 0 || verdict === 'request-changes');
 }
 
 /**
@@ -50,27 +67,25 @@ export interface GateInput {
  * not ours to write on" to "this verdict does not write". Reordering it changes nothing about which
  * pull requests post, and everything about which sentence the row shows, which is the part a reader
  * acts on.
+ *
+ * **A run only ever comments.** Its remarks go out as a `COMMENT` review whatever the verdict,
+ * and the two writes that decide a merge stay its owner's: approving, and requesting changes, which
+ * a blocking verdict asks for on its Decisions card. Decided by the owner on 2026-12-13: the remarks
+ * are worth saying in every case, and blocking a colleague's merge is the one call worth a question.
  */
-export function decideAction(verdict: PullVerdict, input: GateInput): ReviewAction {
-  const blocked = refusal(input);
+export function decideAction(verdict: PullVerdict, remarks: number, input: GateInput): ReviewAction {
+  const blocked = refusal(input, 'COMMENT');
   if (blocked !== null) {
     return { kind: 'none', reason: blocked };
   }
-
-  switch (verdict) {
-    case 'request-changes':
-      return { kind: 'post', event: 'REQUEST_CHANGES' };
-    case 'approve':
-      // Never automatic, and this is the asymmetry the whole feature is built on: the write that
-      // unblocks a merge stays a human click, the write that stops one is what the run is for.
-      return { kind: 'none', reason: 'Approving is a click or an answer on its Decisions card, never a run' };
-    case 'comment':
-      return { kind: 'none', reason: 'Nothing blocking: the remarks are posted only if you say so, on the row or on its Decisions card' };
-    case 'unclear':
-      // The fallback of an answer that could not be read. It must never reach a write: that is what
-      // keeps a parse failure from putting text on a colleague's pull request.
-      return { kind: 'none', reason: 'The review could not be read' };
+  if (speaksByItself(verdict, remarks)) {
+    return { kind: 'post', event: 'COMMENT' };
   }
+  // The fallback of an answer that could not be read never reaches a write: that is what keeps a
+  // parse failure from putting text on a colleague's pull request.
+  return verdict === 'unclear'
+    ? { kind: 'none', reason: 'The review could not be read' }
+    : { kind: 'none', reason: 'Nothing to remark: approving is a click or an answer on its Decisions card, never a run' };
 }
 
 /**
@@ -81,7 +96,7 @@ export function decideAction(verdict: PullVerdict, input: GateInput): ReviewActi
  * that was read. `APPROVE` carries one more, since approving is what unblocks a merge.
  */
 export function decideManual(event: ReviewEvent, input: GateInput & { readonly reviewIsCurrent: boolean }): ReviewAction {
-  const blocked = refusal(input);
+  const blocked = refusal(input, event);
   if (blocked !== null) {
     return { kind: 'none', reason: blocked };
   }
@@ -103,7 +118,7 @@ export function decideManual(event: ReviewEvent, input: GateInput & { readonly r
  * the one that was on screen, or nothing is.
  */
 export function decideDirectApprove(input: GateInput): ReviewAction {
-  const blocked = refusal({ ...input, isDraft: false, headMoved: false });
+  const blocked = refusal({ ...input, isDraft: false, headMoved: false }, 'APPROVE');
   if (blocked !== null) {
     return { kind: 'none', reason: blocked };
   }
@@ -119,8 +134,8 @@ export function decideDirectApprove(input: GateInput): ReviewAction {
   return { kind: 'post', event: 'APPROVE' };
 }
 
-/** Every reason nothing may be written, in a fixed order, or `null` when writing is allowed. */
-function refusal(input: GateInput): string | null {
+/** Every reason this write may not be made, in a fixed order, or `null` when it is allowed. */
+function refusal(input: GateInput, event: ReviewEvent): string | null {
   if (!input.writesEnabled) {
     return 'Writing to GitHub is turned off in the settings';
   }
@@ -147,11 +162,11 @@ function refusal(input: GateInput): string | null {
   if (input.headMoved) {
     return 'The head moved while it was being reviewed';
   }
-  if (input.humanBlockPresent) {
+  if (event === 'REQUEST_CHANGES' && input.humanBlockPresent) {
     return 'You already requested changes on this one by hand';
   }
   if (input.alreadyPostedAtHead) {
-    return 'Already reviewed at this commit';
+    return event === 'REQUEST_CHANGES' ? 'Changes are already requested at this commit' : 'Already reviewed at this commit';
   }
   return null;
 }

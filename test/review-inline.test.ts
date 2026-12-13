@@ -270,12 +270,12 @@ describe('PullReviewService posting', () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  it('posts a blocking review in ONE request, its placed remark on the line and the rest in the body', async () => {
+  it('posts the remarks of a blocking review in ONE comment request, its placed remark on the line and the rest in the body', async () => {
     const { service, payloads } = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: 'https://github.com/octo/demo/pull/7#r1' }] });
     await service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(payloads).toHaveLength(1);
     const [payload] = payloads;
-    expect(payload).toMatchObject({ commit_id: HEAD, event: 'REQUEST_CHANGES' });
+    expect(payload).toMatchObject({ commit_id: HEAD, event: 'COMMENT' });
     expect(payload?.comments).toEqual([expect.objectContaining({ path: 'src/list.ts', line: 12, side: 'RIGHT' })]);
     expect(payload?.body).toContain('Outside the diff.');
     expect(payload?.body).not.toContain('The value is wrong.');

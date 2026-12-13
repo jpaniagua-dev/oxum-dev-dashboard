@@ -565,7 +565,7 @@ function buildRule(
       createElement('p', {
         className: 'automation__hint',
         text:
-          "Runs the Pull requests tab's review on it, one at a time. A blocking review is posted when writing to GitHub is on; every review leaves a card in Decisions.",
+          "Runs the Pull requests tab's review on it, one at a time. When writing to GitHub is on, its remarks are posted as a comment review; requesting changes is asked on its card in Decisions.",
       }),
     );
     appendMemory(card, rule, state, locked, actions);

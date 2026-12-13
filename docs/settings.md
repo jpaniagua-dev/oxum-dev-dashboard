@@ -108,7 +108,8 @@ Advanced, in three groups:
 ## GitHub review
 
 - **Let the review submit to GitHub**: off by default. Off, the review runs and posts nothing; on, it
-  submits reviews **as you** through `gh`.
+  submits reviews **as you** through `gh`: its remarks by themselves, an approval or a request for
+  changes only when you answer its card.
 - **Let an agent treat pull request feedback on its own**: off by default.
 
 Advanced: **Automated reviewer login**, the bot whose remarks the review weighs.

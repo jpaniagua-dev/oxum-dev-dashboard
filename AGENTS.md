@@ -918,16 +918,27 @@ user's own identity, on a colleague's work.
   checkout. The port is **replaced** in the command and never appended, because two `--port` flags
   make the result depend on which one the CLI keeps; and the port shown is the one the process
   **announced**, since the probe can go stale between the bind and the launch.
-- **The one verdict that writes is the one a parse failure cannot reach.** Four verdicts: `approve`
-  posts nothing, `comment` posts nothing until clicked or answered on its card, `request-changes`
-  posts, and `unclear`, the
-  fallback for an unreadable answer, posts nothing. Reversing that, so a garbled answer fell back to
-  the posting verdict, is the only way this feature could block a colleague's merge with nobody
-  having chosen it. `comment` was not asked for and earns its place: without a middle rung a model
-  told "post only blockers" inflates every nit into one.
-- **`Approve` is never automatic and `Request changes` always is, and that asymmetry is the design.**
-  The write that unblocks a merge stays a human click; the write that stops one is what the run
-  exists for. `Approve` carries no dialog either, on request and rightly: a box answered twenty
+- **A run only ever comments, and a parse failure cannot reach even that.** Four verdicts:
+  `comment` and `request-changes` post their remarks by themselves as one `COMMENT` review
+  (`decideAction`, `speaksByItself`), `approve` posts nothing unless the model listed remarks
+  anyway, and `unclear`, the fallback for an unreadable answer, posts nothing. Reversing that, so a
+  garbled answer fell back to a posting verdict, is the only way this feature could write on a
+  colleague's work with nobody having chosen it. `comment` was not asked for and earns its place:
+  without a middle rung a model told "post only blockers" inflates every nit into one, and it is
+  still what decides whether the card asks to block.
+- ⚠️ **The two writes that decide a merge are answers, never a run's** (since 2026-12-13, on the
+  owner's request: the remarks go out in every case, and blocking a merge is worth a question).
+  Until then the asymmetry ran the other way: `request-changes` posted its block by
+  itself and a `comment` review waited on a `Post the remarks` card, so the remarks that hurt
+  nobody were the ones held back. Now the remarks go out on every review, and a blocking verdict
+  asks on its card whether to request changes on top of them. The block that answer posts is a
+  short body naming the blocking ids (`buildFollowUpBody`), with no line comment, since the remarks
+  are already on the pull request; whether they are is read off GitHub (`alreadyPostedAtHead`),
+  and a second block at the same head is refused on `alreadyBlockedAtHead`, not on the remarks'
+  marker. A block you wrote by hand refuses a block (`humanBlockPresent`), never the remarks.
+- **`Approve` is never automatic, and neither is `Request changes`.**
+  The write that unblocks a merge and the write that stops one stay a human click or answer.
+  `Approve` carries no dialog either, on request and rightly: a box answered twenty
   times a day is a reflex, not a decision. Its safety is preconditions a fast click cannot outrun,
   all re-checked in the main process at the moment of the click, and a refusal that **names both
   shas** when the head has moved. ⚠️ **"Approve" answered on a review's Decisions card is that
@@ -941,18 +952,21 @@ user's own identity, on a colleague's work.
   `fileReviewCards`, in this order of outcomes:
   - review unreadable or failed (`unclear`) → `info` with the error;
   - your own pull request or a draft → `info` only, since nothing is ever posted there;
-  - `request-changes` posted → `info`, "changes requested (k blocking)", linking the posted review;
-    post failed → `info` saying nothing was posted; `unknown` → `info` saying it **may** have been;
-    refused by a gate (writes off, head moved, already posted, a block of yours) → `info` with the
-    gate's sentence;
   - writing impossible right now (setting off, `gh` signed out) → `info`, since asking a question
     whose answer would be refused is a question with no answer;
-  - remarks, none posted by the verdict → `question`, options exactly `Post the remarks` / `Post
-    nothing`; the first posts a COMMENT review with the inline comments, pinned to the reviewed head
-    (moved: nothing posted, an `info` card names both shas);
   - nothing to remark → `question`, options exactly `Approve` / `I'll look myself`; the first is
-    the review-backed approve above.
-  The verdict decides what posts by itself; the `blocking` flags only decide how remarks are listed.
+    the review-backed approve above;
+  - remarks posted, verdict `request-changes` → `question`, "posted n remarks, k blocking", linking
+    the posted review, options exactly `Request changes` / `Keep them as comments`; the first posts
+    the short block above, pinned to the reviewed head (moved: nothing posted, an `info` card names
+    both shas);
+  - remarks posted, any other verdict → `info`, "posted n remarks, none blocking";
+  - post failed → `info` saying nothing was posted; `unknown` → `info` saying it **may** have
+    been; refused by a gate (head moved, already posted) → `info` with the gate's sentence. None
+    of these asks to block: the remarks a block would point to are not on the pull request.
+  The verdict decides what posts and what is asked; the `blocking` flags decide how remarks are
+  listed and which ids a block names. A card still open from before 2026-12-13 may offer `Post the
+  remarks`, and that answer still posts them (`POST_REMARKS`).
   Any other answer, a typed one included, posts nothing, and every answer acted on leaves an `info`
   card saying what came of it (`followUpCard`). A single pull request asked for and skipped as too
   large leaves an `info` card too: a rule's review must not end in silence.
@@ -1050,7 +1064,9 @@ user's own identity, on a colleague's work.
 - **A submitted GitHub review cannot be deleted.** There is no API for it: the text stays in the
   timeline and it is already in everyone's inbox. `dismissReview` does the two calls that are the
   closest thing to an undo, dismissing the state and replacing the body, and they are one function
-  because they are useless apart.
+  because they are useless apart. A comment review has no state, and GitHub refuses to dismiss
+  one, so on those (`dismiss: false`, the run's own reviews since 2026-12-13) only the body is
+  replaced. Neither call touches the comments on the lines: they stay.
 - **The Gemini severity is carried through verbatim, never mapped onto a scale of ours.** Only
   `critical` and `medium` have ever been seen on this team's pull requests, and the levels around
   them are not written down anywhere; the run judges the remarks on their merits and the badge is

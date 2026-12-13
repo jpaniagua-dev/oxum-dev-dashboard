@@ -17,13 +17,15 @@ A headless agent run reads a pull request against your team's standards and give
   commit) or from a pull request row (its play icon, or **Review** in its menu).
 - **Read it** with **Read the review** in the row's menu: the verdict, the findings and what would
   be posted open beside the list, with the same actions. **Close** puts them away.
-- **Verdicts**: `clean` offers **Approve**; `remarks` waits for you; `blocking` posts a
-  comment and requests changes; `unclear` posts nothing.
+- **Verdicts**: `clean` offers **Approve**; `remarks` posts its remarks as a comment review;
+  `blocking` posts them the same way, then asks on its card in Decisions whether to request
+  changes; `unclear` posts nothing.
 - **Approve without the review**, in the row's menu, approves a pull request you have checked
   yourself, with no review run. It approves the commit the list shows, and is refused if the pull
   request has moved since.
-- **Nothing is posted** until **Let the review submit to GitHub** is on in the settings. Approve is
-  never automatic, and is refused if the pull request moved since the review.
+- **Nothing is posted** until **Let the review submit to GitHub** is on in the settings. Approve and
+  Request changes are never automatic. An approval, and any answer on a card, is refused if the
+  pull request moved since the review.
 - Drafts and your own pull requests are reviewed and shown, never posted to.
 - The same review is never posted twice, and at most ten pull requests are read per run; whatever
   the cap left out is named.

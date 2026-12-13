@@ -184,33 +184,39 @@ export async function setDraft(slug: string, number: number, draft: boolean): Pr
  * is no API for it, the text stays in the timeline and it is already in everyone's inbox. Dismissing
  * removes the blocking state; replacing the body is what turns "this was wrong" into something a
  * reader of the thread can see. The two are useless separately, which is why one function does both.
+ *
+ * Except on a comment review, which blocks nothing and approves nothing, so there is no state to
+ * dismiss and GitHub refuses the dismissal: `dismiss: false` replaces its text and nothing else.
  */
 export async function dismissReview(input: {
   readonly slug: string;
   readonly number: number;
   readonly reviewId: number;
+  readonly dismiss: boolean;
   readonly reason: string;
   readonly replacementPath: string | null;
 }): Promise<WriteOutcome> {
-  try {
-    await spawnOffThread({
-      file: 'gh',
-      args: [
-        'api',
-        '--method',
-        'PUT',
-        `repos/${input.slug}/pulls/${input.number}/reviews/${input.reviewId}/dismissals`,
-        '-f',
-        'event=DISMISS',
-        '-f',
-        `message=${input.reason}`,
-      ],
-      timeout: TIMEOUT_MS,
-      maxBuffer: 1024 * 1024,
-      env: GH_ENV,
-    });
-  } catch (error) {
-    return classify(error);
+  if (input.dismiss) {
+    try {
+      await spawnOffThread({
+        file: 'gh',
+        args: [
+          'api',
+          '--method',
+          'PUT',
+          `repos/${input.slug}/pulls/${input.number}/reviews/${input.reviewId}/dismissals`,
+          '-f',
+          'event=DISMISS',
+          '-f',
+          `message=${input.reason}`,
+        ],
+        timeout: TIMEOUT_MS,
+        maxBuffer: 1024 * 1024,
+        env: GH_ENV,
+      });
+    } catch (error) {
+      return classify(error);
+    }
   }
 
   if (input.replacementPath !== null) {
@@ -230,7 +236,7 @@ export async function dismissReview(input: {
         env: GH_ENV,
       });
     } catch (error) {
-      // The dismissal landed, which is the half that unblocks the merge. Reported as a failure all
+      // Any dismissal landed, which is the half that unblocks the merge. Reported as a failure all
       // the same, because the text a reader sees is still the wrong one.
       return classify(error);
     }

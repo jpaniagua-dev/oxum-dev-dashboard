@@ -14,9 +14,10 @@ import {
 import { answerKeystrokes, answeringTab } from '../src/shared/card-answer.js';
 import {
   APPROVE,
+  KEEP_COMMENTS,
   LOOK_MYSELF,
-  POST_NOTHING,
   POST_REMARKS,
+  REQUEST_CHANGES,
   cardId,
   cardsForClosedPulls,
   followUpCard,
@@ -29,8 +30,9 @@ import { HEAD, harness } from './review-harness.js';
 /*
  * One card in the Decisions tab after every review, and what an answer on it does.
  *
- * The properties pinned by name: only the two closed questions ask anything; an answer acts only
- * while the head is the one reviewed; and a card of the review can never be typed into a terminal.
+ * The properties pinned by name: a run posts its remarks without asking; only the two closed
+ * questions ask anything, whether to block and whether to approve; an answer acts only while the
+ * head is the one reviewed; and a card of the review can never be typed into a terminal.
  */
 
 vi.mock('electron', () => ({ app: { getPath: () => process.env['OXUM_TEST_USER_DATA'] ?? '' } }));
@@ -91,21 +93,33 @@ describe('the card a review leaves', () => {
     expect(found.options).toEqual([APPROVE, LOOK_MYSELF]);
   });
 
-  it('asks before posting remarks that block nothing', () => {
-    const found = card({ review: review({ verdict: 'comment', findings: [remark], questions: ['Is the cap intended?'] }) });
-    expect(found.kind).toBe('question');
-    expect(found.options).toEqual([POST_REMARKS, POST_NOTHING]);
+  it('says remarks that block nothing were posted, and asks nothing', () => {
+    const found = card({
+      review: review({ verdict: 'comment', findings: [remark], questions: ['Is the cap intended?'] }),
+      post: { kind: 'posted', event: 'comment', url: 'https://github.com/octo/demo/pull/7#pullrequestreview-2', folded: false },
+    });
+    expect(found).toMatchObject({ kind: 'info', title: 'demo#7 by octo-author: posted 1 remark, none blocking', options: [] });
     expect(found.body).toContain('src/list.ts:12: Name it after what it holds. (on the line)');
     expect(found.body).toContain('Is the cap intended?');
+    expect(found.url).toBe('https://github.com/octo/demo/pull/7#pullrequestreview-2');
   });
 
-  it('says a blocking review was posted, how many points block, and links the review', () => {
+  it('says the remarks of a blocking review were posted, then asks whether to request changes', () => {
     const found = card({
       review: review({ verdict: 'request-changes', findings: [{ ...remark, blocking: true }, remark] }),
-      post: { kind: 'posted', event: 'request-changes', url: 'https://github.com/octo/demo/pull/7#pullrequestreview-1', folded: false },
+      post: { kind: 'posted', event: 'comment', url: 'https://github.com/octo/demo/pull/7#pullrequestreview-1', folded: false },
     });
-    expect(found).toMatchObject({ kind: 'info', title: 'demo#7 by octo-author: changes requested (1 blocking)' });
+    expect(found).toMatchObject({ kind: 'question', title: 'demo#7 by octo-author: posted 2 remarks, 1 blocking' });
+    expect(found.options).toEqual([REQUEST_CHANGES, KEEP_COMMENTS]);
+    expect(found.next).toContain(HEAD.slice(0, 7));
     expect(found.url).toBe('https://github.com/octo/demo/pull/7#pullrequestreview-1');
+  });
+
+  it('asks nothing about blocking when the remarks themselves were not posted', () => {
+    const blocking = review({ verdict: 'request-changes', findings: [{ ...remark, blocking: true }] });
+    const refused = card({ review: blocking, post: { kind: 'refused', reason: 'Already reviewed at this commit' } });
+    expect(refused).toMatchObject({ kind: 'info', title: 'demo#7 by octo-author: 1 remark, 1 blocking, not posted' });
+    expect(refused.body).toContain('Already reviewed at this commit');
   });
 
   it('says plainly when the post failed, and when it may have landed', () => {
@@ -227,39 +241,120 @@ describe('PullReviewService and its cards', () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  it('leaves an info card once a blocking review is posted, and asks nothing', async () => {
-    const subject = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: 'https://github.com/octo/demo/pull/7#r1' }] });
-    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
-    expect(subject.cards.open()).toEqual([
-      expect.objectContaining({ kind: 'info', title: 'demo#7 by octo-author: changes requested (1 blocking)' }),
-    ]);
-  });
-
-  it('posts the remarks as a comment review, on their lines, only once answered', async () => {
+  it('posts the remarks that block nothing as a comment review, on their lines, without asking', async () => {
     const subject = harness({ answer: COMMENT_ANSWER, outcomes: [{ kind: 'posted', reviewId: 2, url: '' }] });
     await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
-    expect(subject.payloads).toEqual([]);
-    await answer(subject, POST_REMARKS);
     expect(subject.payloads).toHaveLength(1);
     expect(subject.payloads[0]).toMatchObject({ event: 'COMMENT', commit_id: HEAD });
     expect(subject.payloads[0]?.comments).toHaveLength(1);
-    expect(subject.cards.open()).toEqual([expect.objectContaining({ kind: 'info', title: 'demo#7 by octo-author: remarks posted' })]);
+    expect(subject.cards.open()).toEqual([
+      expect.objectContaining({ kind: 'info', title: 'demo#7 by octo-author: posted 1 remark, none blocking' }),
+    ]);
+    expect(subject.service.state().reviews['octo/demo#7']?.posted?.event).toBe('comment');
   });
 
-  it('posts nothing when the head moved since the review, and says so with both shas', async () => {
-    const subject = harness({ answer: COMMENT_ANSWER, outcomes: [{ kind: 'posted', reviewId: 2, url: '' }] });
+  it('posts the remarks of a blocking review as a comment, never blocks by itself, and asks', async () => {
+    const subject = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: 'https://github.com/octo/demo/pull/7#r1' }] });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
+    expect(subject.payloads).toEqual([expect.objectContaining({ event: 'COMMENT', commit_id: HEAD })]);
+    expect(subject.cards.open()).toEqual([
+      expect.objectContaining({ kind: 'question', title: 'demo#7 by octo-author: posted 1 remark, 1 blocking', options: [REQUEST_CHANGES, KEEP_COMMENTS] }),
+    ]);
+  });
+
+  it('requests changes on the answer, naming the blocking remarks without posting them twice', async () => {
+    const subject = harness({
+      answer: BLOCKING_ANSWER,
+      outcomes: [
+        { kind: 'posted', reviewId: 1, url: '' },
+        { kind: 'posted', reviewId: 2, url: 'https://github.com/octo/demo/pull/7#r2' },
+      ],
+    });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
+    await answer(subject, REQUEST_CHANGES);
+    expect(subject.payloads).toHaveLength(2);
+    const block = subject.payloads[1];
+    expect(block).toMatchObject({ event: 'REQUEST_CHANGES', commit_id: HEAD });
+    expect(block).not.toHaveProperty('comments');
+    const id = subject.service.state().reviews['octo/demo#7']?.findings[0]?.id ?? '';
+    expect(block?.body).toContain(`Requesting changes for the blocking remarks posted above: ${id}.`);
+    expect(block?.body).not.toContain('The value is wrong.');
+    expect(block?.body).toContain(`<!-- review-sha: ${HEAD} -->`);
+    expect(subject.cards.open()).toEqual([expect.objectContaining({ kind: 'info', title: 'demo#7 by octo-author: changes requested' })]);
+    const stored = subject.service.state().reviews['octo/demo#7'];
+    expect(stored?.posted).toMatchObject({ event: 'request-changes', reviewId: 2 });
+    // The same block is not posted a second time from the row.
+    await subject.service.submitManual('octo/demo', 7, 'REQUEST_CHANGES');
+    expect(subject.payloads).toHaveLength(2);
+    expect(subject.service.state().error).toContain('already requested at this commit');
+  });
+
+  it('never stacks a block on one you wrote by hand, though the remarks went out', async () => {
+    const subject = harness({
+      answer: BLOCKING_ANSWER,
+      outcomes: [{ kind: 'posted', reviewId: 1, url: '' }],
+      reviews: [{ authorLogin: 'octo-me', state: 'CHANGES_REQUESTED', body: 'Please split it.', submittedAt: '2026-12-01T09:00:00Z' }],
+    });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
+    expect(subject.payloads).toEqual([expect.objectContaining({ event: 'COMMENT' })]);
+    await answer(subject, REQUEST_CHANGES);
+    expect(subject.payloads).toHaveLength(1);
+    expect(subject.cards.open()[0]?.body).toContain('by hand');
+  });
+
+  it('blocks nothing when the head moved since the review, and says so with both shas', async () => {
+    const subject = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: '' }] });
     await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     subject.live.detail = { ...subject.live.detail, headSha: 'd'.repeat(40) };
-    await answer(subject, POST_REMARKS);
-    expect(subject.payloads).toEqual([]);
+    await answer(subject, REQUEST_CHANGES);
+    expect(subject.payloads).toHaveLength(1);
     expect(subject.cards.open()[0]?.body).toContain('the head is now ddddddd');
   });
 
-  it('posts nothing on any other answer', async () => {
-    const subject = harness({ answer: COMMENT_ANSWER, outcomes: [{ kind: 'posted', reviewId: 2, url: '' }] });
+  it('keeps the remarks as comments on the other answer', async () => {
+    const subject = harness({ answer: BLOCKING_ANSWER, outcomes: [{ kind: 'posted', reviewId: 1, url: '' }] });
     await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
-    await answer(subject, POST_NOTHING);
+    await answer(subject, KEEP_COMMENTS);
+    expect(subject.payloads).toHaveLength(1);
+  });
+
+  it('still posts the remarks on a card written before a run posted them by itself', async () => {
+    const subject = harness({ answer: APPROVE_ANSWER, outcomes: [{ kind: 'posted', reviewId: 4, url: '' }] });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
+    const [asked] = subject.cards.open();
+    if (asked === undefined) throw new Error('no card');
+    const legacy = { ...asked, options: [POST_REMARKS, 'Post nothing'] };
+    const answered = writeAnswer(legacy, POST_REMARKS, NOW.toISOString());
+    if (answered === null) throw new Error('no answer');
+    await subject.service.answerCard(answered);
+    expect(subject.payloads).toEqual([expect.objectContaining({ event: 'COMMENT', commit_id: HEAD })]);
+  });
+
+  it('retracts posted remarks by replacing their text, since a comment holds no state to dismiss', async () => {
+    const subject = harness({
+      answer: BLOCKING_ANSWER,
+      outcomes: [
+        { kind: 'posted', reviewId: 1, url: '' },
+        { kind: 'posted', reviewId: 2, url: '' },
+      ],
+    });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
+    await subject.service.retract('octo/demo', 7);
+    await answer(subject, REQUEST_CHANGES);
+    await subject.service.retract('octo/demo', 7);
+    expect(subject.retractions).toEqual([
+      { reviewId: 1, dismiss: false },
+      { reviewId: 2, dismiss: true },
+    ]);
+  });
+
+  it('says on a card that nothing could be posted while writing is off', async () => {
+    const subject = harness({ answer: BLOCKING_ANSWER, settings: { reviewWritesEnabled: false } });
+    await subject.service.run({ kind: 'pull', projectId: 'demo', number: 7 });
     expect(subject.payloads).toEqual([]);
+    expect(subject.cards.open()).toEqual([
+      expect.objectContaining({ kind: 'info', title: 'demo#7 by octo-author: 1 remark, 1 blocking, nothing can be posted' }),
+    ]);
   });
 
   it('approves on the card answer, with the head it reviewed', async () => {

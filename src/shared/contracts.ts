@@ -788,12 +788,13 @@ export interface RepoPulls {
 /**
  * What the review concluded about one pull request.
  *
- * Four, and the split is about **what gets written**, not about shades of opinion. Only
- * `request-changes` posts by itself; `approve` and `comment` wait for a click; and `unclear` is the
- * fallback for an answer that could not be read, which is what keeps the one verdict that writes to
- * somebody else's pull request unreachable by a parse failure. Reversing that, so an unreadable
- * answer fell back to the posting verdict, is the only way this could write nonsense onto a
- * colleague's work with nobody having chosen it.
+ * Four, and the split is about **what gets written**, not about shades of opinion. `comment` and
+ * `request-changes` post their remarks by themselves, as a comment review, and `request-changes`
+ * then asks its owner whether to block the merge; `approve` waits for a click; and `unclear` is the
+ * fallback for an answer that could not be read, which is what keeps a parse failure from writing
+ * anything onto somebody else's pull request. Reversing that, so an unreadable answer fell back to
+ * a posting verdict, is the only way this could write nonsense onto a colleague's work with nobody
+ * having chosen it.
  *
  * `comment` was not asked for and earns its place: without a middle rung, every nit is either
  * inflated into a blocking review or dropped in silence, and a model told "post only blockers"

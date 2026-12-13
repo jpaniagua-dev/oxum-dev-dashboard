@@ -6,6 +6,7 @@ import {
   type DecisionPull,
 } from '@shared/decisions.js';
 import { placeOf } from './review-body.js';
+import { speaksByItself } from './review-gate.js';
 
 /**
  * The Decisions card each review leaves, and the one each answer leaves after it.
@@ -16,9 +17,15 @@ import { placeOf } from './review-body.js';
  * and what the posting phase did, and the service only writes it.
  */
 
-/** The two answers of a review that found only remarks. */
+/** The two answers of a blocking review, once its remarks are posted. */
+export const REQUEST_CHANGES = 'Request changes';
+export const KEEP_COMMENTS = 'Keep them as comments';
+/**
+ * The answer that posted the remarks, on the cards written before a run posted them by itself.
+ *
+ * Still honoured, so a card left open across the update does what it said when it is answered.
+ */
 export const POST_REMARKS = 'Post the remarks';
-export const POST_NOTHING = 'Post nothing';
 /** The two answers of a review that found nothing to remark. */
 export const APPROVE = 'Approve';
 export const LOOK_MYSELF = "I'll look myself";
@@ -55,10 +62,11 @@ export interface ReviewCardInput {
 /**
  * The card one finished review leaves, by outcome, in a fixed order.
  *
- * Only two outcomes ask anything, and both have closed answers: remarks that block nothing ask
- * before being posted, and a review with nothing to say proposes the approval its owner may give.
- * Everything else says what happened: a block posted, a post that failed or may have landed, a
- * review that could not be read, a pull request nothing may be posted to.
+ * A run posts its remarks by itself, so the card mostly says what was posted. Two outcomes ask,
+ * both with closed answers: a blocking review asks whether to request changes on top of the remarks
+ * it posted, and a review with nothing to say proposes the approval its owner may give. Everything
+ * else says what happened: remarks posted, a post that failed or may have landed, a review that
+ * could not be read, a pull request nothing may be posted to.
  */
 export function reviewCard(input: ReviewCardInput): DecisionCard {
   const { review, post } = input;
@@ -82,71 +90,66 @@ export function reviewCard(input: ReviewCardInput): DecisionCard {
     };
   }
 
-  if (review.verdict === 'request-changes') {
-    const blocking = review.findings.filter((finding) => finding.blocking).length;
-    switch (post.kind) {
-      case 'posted':
-        return {
-          ...card,
-          kind: 'info',
-          title: `${heading(review)}: changes requested (${String(blocking)} blocking)`,
-          body: join([post.folded ? FOLDED : '', listing]),
-          url: post.url.length > 0 ? post.url : card.url,
-        };
-      case 'failed':
-        return {
-          ...card,
-          kind: 'info',
-          title: `${heading(review)}: changes requested, but the post failed`,
-          body: join([`GitHub refused it: ${post.message}. Nothing was posted.`, listing]),
-        };
-      case 'unknown':
-        return {
-          ...card,
-          kind: 'info',
-          title: `${heading(review)}: changes requested, may have been posted`,
-          body: join([`${post.message}. It may have been posted: check the pull request before running again.`, listing]),
-        };
-      case 'refused':
-        return {
-          ...card,
-          kind: 'info',
-          title: `${heading(review)}: changes requested, not posted`,
-          body: join([`Not posted: ${post.reason}.`, listing]),
-        };
-    }
-  }
-
+  const said = describeSaid(review);
   if (input.writesBlocked !== null) {
     return {
       ...card,
       kind: 'info',
-      title: `${heading(review)}: ${describeCount(review.findings)}, nothing can be posted`,
+      title: `${heading(review)}: ${said}, nothing can be posted`,
       body: join([`${input.writesBlocked}.`, listing]),
     };
   }
 
   const sha = shortSha(review.headSha);
-  if (review.findings.length > 0) {
+  if (!speaksByItself(review.verdict, review.findings.length)) {
     return {
       ...card,
       kind: 'question',
-      title: `${heading(review)}: ${describeCount(review.findings)}, none blocking the merge`,
+      title: `${heading(review)}: nothing to remark`,
       body: listing,
-      question: 'Post them on the pull request as a comment review?',
-      options: [POST_REMARKS, POST_NOTHING],
-      next: `${POST_REMARKS}: one comment review on ${sha}, each remark on its line where the diff shows it, provided ${sha} is still the head.`,
+      question: 'Approve it?',
+      options: [APPROVE, LOOK_MYSELF],
+      next: `${APPROVE}: approves ${sha}, provided it is still the head, the pull request is open and ready, and gh is signed in.`,
     };
   }
-  return {
-    ...card,
-    kind: 'question',
-    title: `${heading(review)}: nothing to remark`,
-    body: listing,
-    question: 'Approve it?',
-    options: [APPROVE, LOOK_MYSELF],
-    next: `${APPROVE}: approves ${sha}, provided it is still the head, the pull request is open and ready, and gh is signed in.`,
-  };
+
+  switch (post.kind) {
+    case 'posted': {
+      const posted = { ...card, body: join([post.folded ? FOLDED : '', listing]), url: post.url.length > 0 ? post.url : card.url };
+      if (review.verdict !== 'request-changes') {
+        return { ...posted, kind: 'info', title: `${heading(review)}: posted ${said}` };
+      }
+      return {
+        ...posted,
+        kind: 'question',
+        title: `${heading(review)}: posted ${said}`,
+        question: 'Block the merge by requesting changes?',
+        options: [REQUEST_CHANGES, KEEP_COMMENTS],
+        next: `${REQUEST_CHANGES}: a review requesting changes on ${sha}, naming the blocking remarks already posted, provided ${sha} is still the head.`,
+      };
+    }
+    case 'failed':
+      return {
+        ...card,
+        kind: 'info',
+        title: `${heading(review)}: ${said}, the post failed`,
+        body: join([`GitHub refused it: ${post.message}. Nothing was posted.`, listing]),
+      };
+    case 'unknown':
+      return {
+        ...card,
+        kind: 'info',
+        title: `${heading(review)}: ${said}, may have been posted`,
+        body: join([`${post.message}. It may have been posted: check the pull request before running again.`, listing]),
+      };
+    case 'refused':
+      return {
+        ...card,
+        kind: 'info',
+        title: `${heading(review)}: ${said}, not posted`,
+        body: join([`Not posted: ${post.reason}.`, listing]),
+      };
+  }
 }
 
 /** What became of an answer: the review's own words, so the follow-up card can say them. */
@@ -327,6 +330,15 @@ function shortSha(sha: string): string {
 
 function describeCount(findings: readonly PullFinding[]): string {
   return findings.length === 0 ? 'nothing to remark' : `${String(findings.length)} remark${findings.length === 1 ? '' : 's'}`;
+}
+
+/** `3 remarks, 1 blocking`, `2 remarks, none blocking`, or the summary of a block whose findings were all discarded. */
+function describeSaid(review: PullReview): string {
+  if (review.findings.length === 0) {
+    return review.verdict === 'request-changes' ? 'its summary, blocking' : 'nothing to remark';
+  }
+  const blocking = review.findings.filter((finding) => finding.blocking).length;
+  return `${describeCount(review.findings)}, ${blocking === 0 ? 'none' : String(blocking)} blocking`;
 }
 
 /** The summary, one line per finding, then the questions the run could not answer. */
